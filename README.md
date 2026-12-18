@@ -1,4 +1,4 @@
-# GeoChessic SPA (GitHub Pages Edition)
+# GeoChessic
 
 A zero-backend, 100% client-side Single Page Application (SPA) port of GeoChessic that runs directly on GitHub Pages.
 
