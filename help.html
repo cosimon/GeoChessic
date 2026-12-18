@@ -56,16 +56,17 @@
       <section id="pipeline" class="help-section">
         <h2>2. How Analysis Works (5-Step Pipeline)</h2>
         <p>
-          Everything runs directly inside your browser tab when you enter a Lichess username and click <strong>Analyze</strong>:
+          Everything runs directly inside your browser tab when you choose Lichess or Chess.com, enter a username, and click <strong>Analyze</strong>:
         </p>
         <div class="pipeline-steps">
           <div class="pipeline-step">
             <span class="step-num">1</span>
             <div class="step-body">
-              <h3>Stream Lichess Games (CORS NDJSON)</h3>
+              <h3>Stream Lichess or Chess.com Games</h3>
               <p>
-                Fetches up to your selected number of rated standard games (<code>blitz</code>, <code>rapid</code>, <code>classical</code>)
-                directly from <code>lichess.org/api/games/user/&lt;username&gt;</code> using streaming NDJSON with automatic rate-limit backoff.
+                Fetches up to your selected number of rated standard games (<code>blitz</code>, <code>rapid</code>, <code>classical</code> / <code>daily</code>)
+                directly from <code>lichess.org/api/games/user/&lt;username&gt;</code> (streaming NDJSON) or
+                <code>api.chess.com/pub/player/&lt;username&gt;/games/archives</code> (monthly archives, newest first) with automatic rate-limit backoff.
               </p>
             </div>
           </div>
@@ -209,7 +210,7 @@
         <h3>Panels &amp; Inspector</h3>
         <ul>
           <li><strong>Left Sidebar (Weakness Hotspots / Manifold Clusters):</strong> Ranked structural blind spots (non-overlapping prototypes) and HDBSCAN clusters. Clicking any card highlights its neighborhood on the map and loads the prototype board.</li>
-          <li><strong>Right Inspector:</strong> Shows the board with a blue arrow for the move you played, a <strong>6-ply move scrubber</strong> (<kbd>|&lt;</kbd> <kbd>&lt;</kbd> <kbd>&gt;</kbd> <kbd>&gt;|</kbd>) to step through the next 3 moves, a <strong>Flip</strong> toggle, a direct <strong>Lichess ↗</strong> link to that exact ply, WDL breakdown bar, and the 20 closest <strong>Geodesic Neighbors</strong>.</li>
+          <li><strong>Right Inspector:</strong> Shows the board with a blue arrow for the move you played, a <strong>6-ply move scrubber</strong> (<kbd>|&lt;</kbd> <kbd>&lt;</kbd> <kbd>&gt;</kbd> <kbd>&gt;|</kbd>) to step through the next 3 moves, a <strong>Flip</strong> toggle, a direct <strong>Lichess ↗</strong> or <strong>Chess.com ↗</strong> game link, WDL breakdown bar, and the 20 closest <strong>Geodesic Neighbors</strong>.</li>
           <li><strong>Geodesic Path Walker (Bottom Drawer):</strong> Clicking <strong>Path</strong> on a neighbor (or <kbd>Shift</kbd>+<kbd>Click</kbd> on the map) walks step-by-step across the k-NN graph from position A to B. Use <kbd>←</kbd> and <kbd>→</kbd> arrow keys to step along the path. <span class="dot-warn">Orange arrows</span> indicate MST bridge edges connecting otherwise separate structural islands.</li>
           <li><strong>k-NN Edges Toggle:</strong> Overlays the underlying cross-game similarity graph edges on the canvas.</li>
         </ul>

@@ -21,8 +21,12 @@
       <button id="deleteLocalBtn" class="btn btn-sm btn-danger hidden" title="Delete locally cached browser analysis">Delete</button>
 
       <div class="analyze-form">
+        <select id="platformSelect" class="ctrl-select" title="Chess platform">
+          <option value="lichess" selected>Lichess</option>
+          <option value="chesscom">Chess.com</option>
+        </select>
         <input id="usernameInput" type="text" placeholder="Lichess username" class="ctrl-input" />
-        <select id="maxGamesSelect" class="ctrl-select" title="Max games to fetch from Lichess">
+        <select id="maxGamesSelect" class="ctrl-select" title="Max games to fetch">
           <option value="30">30 games</option>
           <option value="50">50 games</option>
           <option value="100" selected>100 games</option>
@@ -110,7 +114,7 @@
       <div id="inspectorEmpty" class="empty-state">
         Click any position on the manifold or select a Weakness Hotspot to inspect its board, move sequence, and geodesic neighbors.
         <br /><br />
-        <span class="muted">Runs 100% client-side in your browser using LCZero 791556 (192×15 SE-ResNet, 13 MB ONNX) via WebGPU/WASM + Lichess public API. <a href="./help.html" style="color: var(--accent);">Read how it works →</a></span>
+        <span class="muted">Runs 100% client-side in your browser using LCZero 791556 (192×15 SE-ResNet, 13 MB ONNX) via WebGPU/WASM + Lichess &amp; Chess.com public APIs. <a href="./help.html" style="color: var(--accent);">Read how it works →</a></span>
       </div>
       <div id="inspectorBody" class="inspector-body hidden">
         <div class="board-header">
@@ -120,7 +124,7 @@
           </div>
           <div class="board-actions">
             <button id="flipBoardBtn" class="btn btn-sm" title="Flip board orientation">Flip</button>
-            <a id="lichessLink" class="btn btn-sm" target="_blank" rel="noopener">Lichess ↗</a>
+            <a id="gameLink" class="btn btn-sm" target="_blank" rel="noopener">Lichess ↗</a>
           </div>
         </div>
 

@@ -1,5 +1,6 @@
 // End-to-end browser-side GeoChessic analysis pipeline with compressed deduplicated local sync.
 
+import { fetchChessComGames } from "./chesscom.js";
 import { KNN_K, METRICS } from "./config.js";
 import { embedder } from "./embedder.js";
 import { attachEvaluations, extractPositionsFromGames } from "./extractor.js";
@@ -14,6 +15,7 @@ import {
   loadLocalDataset,
   loadLocalGamesArchive,
   mergeGamesById,
+  normalizePlatform,
   saveLocalDataset,
   saveLocalGamesArchive,
 } from "./storage.js";
@@ -24,14 +26,17 @@ function round4(v) {
 
 export async function analyzePlayerInBrowser({
   username,
+  platform = "lichess",
   maxGames = 100,
   perfTypes = "blitz,rapid,classical",
   onProgress = null,
   signal = null,
 }) {
+  const plat = normalizePlatform(platform);
+  const platformLabel = plat === "chesscom" ? "Chess.com" : "Lichess";
   const cleanUser = (username || "").trim();
   if (!cleanUser) {
-    throw new Error("Please enter a Lichess username.");
+    throw new Error(`Please enter a ${platformLabel} username.`);
   }
 
   const notify = (stage, cur, tot, msg) =>
@@ -45,12 +50,18 @@ export async function analyzePlayerInBrowser({
   });
   notify("model", 1, 1, `Neural net ready (${provider.toUpperCase()})`);
 
-  // 2. Load any existing compressed local games archive and stream Lichess games
-  const archive = await loadLocalGamesArchive(cleanUser);
+  // 2. Load any existing compressed local games archive and fetch games from selected platform
+  const archive = await loadLocalGamesArchive(cleanUser, plat);
   const existingGames = archive?.games || [];
 
-  notify("fetching", 0, maxGames, `Syncing up to ${maxGames} games for ${cleanUser}...`);
-  const fetchedGames = await fetchLichessGames(cleanUser, {
+  notify(
+    "fetching",
+    0,
+    maxGames,
+    `Syncing up to ${maxGames} ${platformLabel} games for ${cleanUser}...`
+  );
+  const fetchGamesFn = plat === "chesscom" ? fetchChessComGames : fetchLichessGames;
+  const fetchedGames = await fetchGamesFn(cleanUser, {
     maxGames,
     perfTypes,
     signal,
@@ -59,7 +70,7 @@ export async function analyzePlayerInBrowser({
   });
 
   if (!fetchedGames.length && !existingGames.length) {
-    throw new Error(`No standard rated games found for Lichess user '${cleanUser}'.`);
+    throw new Error(`No standard rated games found for ${platformLabel} user '${cleanUser}'.`);
   }
 
   // 3. Union existing & newly fetched games without duplicates
@@ -70,7 +81,7 @@ export async function analyzePlayerInBrowser({
   // Short-circuit if repeat sync added zero new games and cached dataset is already up to date
   if (merged.addedCount === 0 && existingGames.length > 0 && sameModel) {
     try {
-      const existingDs = await loadLocalDataset(cleanUser);
+      const existingDs = await loadLocalDataset(cleanUser, plat);
       notify(
         "done",
         1,
@@ -243,6 +254,7 @@ export async function analyzePlayerInBrowser({
       games: unionedGames,
       positionCache: nextCache,
       modelName: meta.model_name,
+      platform: plat,
     });
   } catch (err) {
     console.warn("[GeoChessic] Failed to save compressed games archive:", err);
@@ -277,6 +289,7 @@ export async function analyzePlayerInBrowser({
 
   const summary = {
     username: cleanUser,
+    platform: plat,
     games_fetched: unionedGames.length,
     games_with_middlegames: distinctGames,
     num_positions: nPos,

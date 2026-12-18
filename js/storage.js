@@ -145,9 +145,18 @@ export async function decompressJson(codec, bytes) {
   return JSON.parse(new TextDecoder().decode(u8));
 }
 
-// Canonical user key & deduplicated Lichess game union helpers
+// Canonical user/platform keys & deduplicated game union helpers
 export function normalizeUserKey(username) {
   return (username || "").trim().toLowerCase();
+}
+
+export function normalizePlatform(platform) {
+  return platform === "chesscom" ? "chesscom" : "lichess";
+}
+
+export function normalizeDatasetKey(username, platform = "lichess") {
+  const userKey = normalizeUserKey(username);
+  return normalizePlatform(platform) === "chesscom" ? `chesscom:${userKey}` : userKey;
 }
 
 export function compactLichessGame(game) {
@@ -168,6 +177,8 @@ export function compactLichessGame(game) {
     },
     moves: (game.moves || "").trim(),
   };
+  if (game.source) out.source = game.source;
+  if (game.url) out.url = game.url;
   if (game.winner) out.winner = game.winner;
   if (game.initialFen && game.initialFen !== "startpos") out.initialFen = game.initialFen;
   if (game.opening) {
@@ -178,6 +189,8 @@ export function compactLichessGame(game) {
   }
   return out;
 }
+
+export const compactGame = compactLichessGame;
 
 export function gameUniqueKey(game) {
   if (game?.id) return String(game.id);
@@ -427,10 +440,11 @@ function getRecordByKey(store, key) {
   });
 }
 
-export async function loadLocalGamesArchive(username) {
+export async function loadLocalGamesArchive(username, platform = "lichess") {
   try {
     const db = await openDb();
-    const userKey = normalizeUserKey(username);
+    const plat = normalizePlatform(platform);
+    const userKey = normalizeDatasetKey(username, plat);
     const rec = await new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_GAMES, "readonly");
       const store = tx.objectStore(STORE_GAMES);
@@ -441,6 +455,7 @@ export async function loadLocalGamesArchive(username) {
     return {
       userKey: rec.userKey,
       username: rec.username,
+      platform: rec.platform || plat,
       games: payload.games || [],
       positionCache: payload.positionCache || {},
       modelName: rec.modelName || null,
@@ -454,9 +469,13 @@ export async function loadLocalGamesArchive(username) {
   }
 }
 
-export async function saveLocalGamesArchive(username, { games, positionCache, modelName }) {
+export async function saveLocalGamesArchive(
+  username,
+  { games, positionCache, modelName, platform = "lichess" }
+) {
   const db = await openDb();
-  const userKey = normalizeUserKey(username);
+  const plat = normalizePlatform(platform);
+  const userKey = normalizeDatasetKey(username, plat);
   const { codec, compressed, rawBytesLength } = await compressJson({ games, positionCache });
   await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_GAMES, "readwrite");
@@ -464,6 +483,7 @@ export async function saveLocalGamesArchive(username, { games, positionCache, mo
     const req = store.put({
       userKey,
       username: username.trim(),
+      platform: plat,
       codec,
       compressed,
       gameCount: games.length,
@@ -488,9 +508,11 @@ export async function listLocalDatasets() {
         for (const rec of req.result || []) {
           const s = rec.summary || rec.data?.summary;
           if (!s) continue;
-          const uKey = normalizeUserKey(s.username);
+          const platform = normalizePlatform(s.platform);
+          const uKey = normalizeDatasetKey(s.username, platform);
           const item = {
             username: s.username,
+            platform,
             num_positions: s.num_positions,
             games_with_middlegames: s.games_with_middlegames,
             games_fetched: s.games_fetched || s.games_with_middlegames,
@@ -518,17 +540,18 @@ export async function listLocalDatasets() {
 
 export async function saveLocalDataset(rawDataset) {
   const db = await openDb();
-  const userKey = normalizeUserKey(rawDataset.summary.username);
+  const platform = normalizePlatform(rawDataset.summary.platform);
+  const datasetKey = normalizeDatasetKey(rawDataset.summary.username, platform);
   const { codec, compressed } = await compressJson(rawDataset);
   return await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_DATASETS, "readwrite");
     const store = tx.objectStore(STORE_DATASETS);
     // Remove any legacy mixed-case key if present so each user has one canonical record
-    if (rawDataset.summary.username !== userKey) {
+    if (platform === "lichess" && rawDataset.summary.username !== datasetKey) {
       store.delete(rawDataset.summary.username);
     }
     const req = store.put({
-      username: userKey,
+      username: datasetKey,
       summary: rawDataset.summary,
       codec,
       compressed,
@@ -538,17 +561,20 @@ export async function saveLocalDataset(rawDataset) {
   });
 }
 
-export async function loadLocalDataset(username) {
+export async function loadLocalDataset(username, platform = "lichess") {
   const db = await openDb();
-  const userKey = normalizeUserKey(username);
+  const plat = normalizePlatform(platform);
+  const datasetKey = normalizeDatasetKey(username, plat);
   const rec = await new Promise((resolve, reject) => {
     const tx = db.transaction(STORE_DATASETS, "readonly");
     const store = tx.objectStore(STORE_DATASETS);
-    getRecordByKey(store, userKey).then(async (found) => {
+    getRecordByKey(store, datasetKey).then(async (found) => {
       if (found) {
         resolve(found);
-      } else {
+      } else if (plat === "lichess") {
         resolve(await getRecordByKey(store, username));
+      } else {
+        resolve(null);
       }
     }, reject);
   });
@@ -563,18 +589,19 @@ export async function loadLocalDataset(username) {
   return hydrateDataset(rawDataset, "local");
 }
 
-export async function deleteLocalDataset(username) {
+export async function deleteLocalDataset(username, platform = "lichess") {
   const db = await openDb();
-  const userKey = normalizeUserKey(username);
+  const plat = normalizePlatform(platform);
+  const datasetKey = normalizeDatasetKey(username, plat);
   return await new Promise((resolve, reject) => {
     const tx = db.transaction([STORE_DATASETS, STORE_GAMES], "readwrite");
     const dsStore = tx.objectStore(STORE_DATASETS);
     const gmStore = tx.objectStore(STORE_GAMES);
-    dsStore.delete(userKey);
-    if (username !== userKey) {
+    dsStore.delete(datasetKey);
+    if (plat === "lichess" && username !== datasetKey) {
       dsStore.delete(username);
     }
-    gmStore.delete(userKey);
+    gmStore.delete(datasetKey);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });

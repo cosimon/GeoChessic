@@ -203,7 +203,7 @@ export async function extractPositionsFromGames(
       }
 
       const nextEnd = Math.min(sanMoves.length, ply + LOOKAHEAD_PLIES);
-      positions.push({
+      const posObj = {
         id: posIdx,
         game_id: gameId,
         fen: b.fen,
@@ -222,7 +222,9 @@ export async function extractPositionsFromGames(
         opponent_name: metaInfo.oppName,
         actual_score: metaInfo.actualScore,
         played_at: playedAt,
-      });
+      };
+      if (game.url) posObj.game_url = game.url;
+      positions.push(posObj);
 
       lastSampledPly = ply;
       samplesInGame++;

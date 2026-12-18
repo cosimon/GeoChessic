@@ -15,6 +15,7 @@ import {
 
 const state = {
   username: null,
+  platform: "lichess",
   source: null, // "prebaked" | "local"
   dataset: null,
   overview: null,
@@ -49,6 +50,7 @@ const state = {
 const els = {
   datasetSelect: document.getElementById("datasetSelect"),
   deleteLocalBtn: document.getElementById("deleteLocalBtn"),
+  platformSelect: document.getElementById("platformSelect"),
   usernameInput: document.getElementById("usernameInput"),
   maxGamesSelect: document.getElementById("maxGamesSelect"),
   analyzeBtn: document.getElementById("analyzeBtn"),
@@ -74,7 +76,7 @@ const els = {
   posOpening: document.getElementById("posOpening"),
   posSub: document.getElementById("posSub"),
   flipBoardBtn: document.getElementById("flipBoardBtn"),
-  lichessLink: document.getElementById("lichessLink"),
+  gameLink: document.getElementById("gameLink"),
   mainBoardWrap: document.getElementById("mainBoardWrap"),
   scrubFirst: document.getElementById("scrubFirst"),
   scrubPrev: document.getElementById("scrubPrev"),
@@ -251,6 +253,7 @@ function valueToColor(v, isExpected = false) {
 function syncUrlHash() {
   const params = new URLSearchParams();
   if (state.username) params.set("player", state.username);
+  if (state.platform === "chesscom") params.set("platform", "chesscom");
   if (state.metric !== "wdl_drop_3") params.set("metric", state.metric);
   if (state.projection !== "umap") params.set("proj", state.projection);
   if (state.viewMode !== "2d") params.set("view", state.viewMode);
@@ -263,20 +266,30 @@ function readUrlHash() {
   const params = new URLSearchParams(raw);
   return {
     player: params.get("player"),
+    platform: params.get("platform"),
     metric: params.get("metric"),
     proj: params.get("proj"),
     view: params.get("view"),
   };
 }
 
-function makeSelectKey(source, username) {
-  return `${source}:${username}`;
+function makeSelectKey(source, username, platform = "lichess") {
+  return `${source}:${platform}:${username}`;
 }
 
 function parseSelectKey(val) {
-  const idx = val.indexOf(":");
-  if (idx === -1) return { source: "prebaked", username: val };
-  return { source: val.slice(0, idx), username: val.slice(idx + 1) };
+  const parts = String(val || "").split(":");
+  if (parts.length >= 3) {
+    return {
+      source: parts[0],
+      platform: parts[1] || "lichess",
+      username: parts.slice(2).join(":"),
+    };
+  }
+  if (parts.length === 2) {
+    return { source: parts[0], platform: "lichess", username: parts[1] };
+  }
+  return { source: "prebaked", platform: "lichess", username: val };
 }
 
 async function refreshDatasetsList(selectTarget = null) {
@@ -301,9 +314,11 @@ async function refreshDatasetsList(selectTarget = null) {
     const grp = document.createElement("optgroup");
     grp.label = "Saved in Browser";
     for (const item of local) {
+      const plat = item.platform || "lichess";
+      const platLabel = plat === "chesscom" ? "Chess.com" : "Lichess";
       const opt = document.createElement("option");
-      opt.value = makeSelectKey("local", item.username);
-      opt.textContent = `${item.username} (${item.num_positions} pos)`;
+      opt.value = makeSelectKey("local", item.username, plat);
+      opt.textContent = `${item.username} · ${platLabel} (${item.num_positions} pos)`;
       grp.appendChild(opt);
     }
     els.datasetSelect.appendChild(grp);
@@ -313,8 +328,9 @@ async function refreshDatasetsList(selectTarget = null) {
     const grp = document.createElement("optgroup");
     grp.label = "Preloaded Examples";
     for (const item of prebaked) {
+      const plat = item.platform || "lichess";
       const opt = document.createElement("option");
-      opt.value = makeSelectKey("prebaked", item.username);
+      opt.value = makeSelectKey("prebaked", item.username, plat);
       opt.textContent = `${item.username} (${item.num_positions} pos)`;
       grp.appendChild(opt);
     }
@@ -324,38 +340,76 @@ async function refreshDatasetsList(selectTarget = null) {
   let chosen = null;
   if (selectTarget) {
     const targetLower = selectTarget.username.toLowerCase();
-    const localMatch = local.find((d) => d.username.toLowerCase() === targetLower);
-    const preMatch = prebaked.find((d) => d.username.toLowerCase() === targetLower);
+    const targetPlat = selectTarget.platform || null;
+    const localMatch = local.find(
+      (d) =>
+        d.username.toLowerCase() === targetLower &&
+        (!targetPlat || (d.platform || "lichess") === targetPlat)
+    );
+    const preMatch = prebaked.find(
+      (d) =>
+        d.username.toLowerCase() === targetLower &&
+        (!targetPlat || (d.platform || "lichess") === targetPlat)
+    );
     if (selectTarget.source === "local" && localMatch) {
-      chosen = { source: "local", username: localMatch.username };
+      chosen = {
+        source: "local",
+        username: localMatch.username,
+        platform: localMatch.platform || "lichess",
+      };
     } else if (selectTarget.source === "prebaked" && preMatch) {
-      chosen = { source: "prebaked", username: preMatch.username };
+      chosen = {
+        source: "prebaked",
+        username: preMatch.username,
+        platform: preMatch.platform || "lichess",
+      };
     } else if (localMatch) {
-      chosen = { source: "local", username: localMatch.username };
+      chosen = {
+        source: "local",
+        username: localMatch.username,
+        platform: localMatch.platform || "lichess",
+      };
     } else if (preMatch) {
-      chosen = { source: "prebaked", username: preMatch.username };
+      chosen = {
+        source: "prebaked",
+        username: preMatch.username,
+        platform: preMatch.platform || "lichess",
+      };
     }
   }
 
   if (!chosen) {
     if (local.length > 0) {
-      chosen = { source: "local", username: local[0].username };
+      chosen = {
+        source: "local",
+        username: local[0].username,
+        platform: local[0].platform || "lichess",
+      };
     } else {
-      chosen = { source: "prebaked", username: prebaked[0].username };
+      chosen = {
+        source: "prebaked",
+        username: prebaked[0].username,
+        platform: prebaked[0].platform || "lichess",
+      };
     }
   }
 
-  els.datasetSelect.value = makeSelectKey(chosen.source, chosen.username);
-  await loadPlayerDataset(chosen.username, chosen.source);
+  els.datasetSelect.value = makeSelectKey(chosen.source, chosen.username, chosen.platform);
+  await loadPlayerDataset(chosen.username, chosen.source, null, chosen.platform);
 }
 
-async function loadPlayerDataset(username, source = "prebaked", preloadedDataset = null) {
+async function loadPlayerDataset(
+  username,
+  source = "prebaked",
+  preloadedDataset = null,
+  platform = "lichess"
+) {
   if (!username) return;
 
   let ds = preloadedDataset;
   if (!ds) {
     if (source === "local") {
-      ds = await loadLocalDataset(username);
+      ds = await loadLocalDataset(username, platform);
     } else {
       const item = state.prebakedCatalog.find((d) => d.username === username);
       ds = await loadPrebakedDataset(username, item?.file || null);
@@ -363,6 +417,7 @@ async function loadPlayerDataset(username, source = "prebaked", preloadedDataset
   }
 
   state.username = ds.summary.username;
+  state.platform = ds.summary.platform || platform || "lichess";
   state.source = source;
   state.dataset = ds;
   state.selectedIdx = null;
@@ -408,8 +463,10 @@ function renderStatsStrip(s) {
       ? `<span class="stat-pill">Archive <strong>${s.games_saved_compressed_kb} KB</strong> (${esc(s.storage_codec || "gzip")})</span>`
       : "";
 
+  const platLabel = s.platform === "chesscom" ? "Chess.com" : "Lichess";
+
   els.statsStrip.innerHTML = `
-    <span class="stat-pill">Player <strong>${esc(s.username)}</strong></span>
+    <span class="stat-pill">Player <strong>${esc(s.username)}</strong> (${platLabel})</span>
     <span class="stat-pill">Positions <strong>${s.num_positions}</strong> (${s.games_with_middlegames} games)</span>
     <span class="stat-pill">Sphere Angle μ <strong>${s.diagnostics.mean_angle_rad} rad</strong> (p10 ${s.diagnostics.p10_angle_rad} / p90 ${s.diagnostics.p90_angle_rad})</span>
     <span class="stat-pill">Clusters <strong>${s.num_clusters}</strong> · Bridges <strong>${s.num_bridge_edges}</strong></span>
@@ -485,7 +542,7 @@ function getPointCoords(pt) {
 function getNormalized3DCoords() {
   if (!state.overview || !state.overview.points.length) return [];
   const pts = state.overview.points;
-  const cacheKey = `${state.username}|${state.viewMode}|${state.projection}|${state.metric}|${pts.length}`;
+  const cacheKey = `${state.username}|${state.platform}|${state.viewMode}|${state.projection}|${state.metric}|${pts.length}`;
   if (state.norm3dCache.key === cacheKey && state.norm3dCache.coords) {
     return state.norm3dCache.coords;
   }
@@ -889,7 +946,16 @@ function renderInspector() {
 
   els.posOpening.textContent = p.opening_name || "Unknown Opening";
   els.posSub.textContent = `Move ${p.move_number} (${p.player_color}) · Played ${p.played_move_san} · Cluster ${p.cluster_id}`;
-  els.lichessLink.href = `https://lichess.org/${p.game_id}#${p.ply}`;
+  if (p.game_url) {
+    els.gameLink.href = p.game_url;
+    els.gameLink.textContent = p.game_url.includes("chess.com") ? "Chess.com ↗" : "Lichess ↗";
+  } else if (state.platform === "chesscom" && p.game_id?.startsWith("chesscom:")) {
+    els.gameLink.href = `https://www.chess.com/game/${p.game_id.slice("chesscom:".length)}`;
+    els.gameLink.textContent = "Chess.com ↗";
+  } else {
+    els.gameLink.href = `https://lichess.org/${p.game_id}#${p.ply}`;
+    els.gameLink.textContent = "Lichess ↗";
+  }
 
   renderScrubbedBoard();
 
@@ -996,6 +1062,7 @@ function jumpToPathStep(stepIdx) {
 async function triggerAnalysis() {
   const username = els.usernameInput.value.trim();
   if (!username) return;
+  const platform = els.platformSelect.value || "lichess";
   const maxGames = Number(els.maxGamesSelect.value) || 100;
 
   if (state.activeAbort) {
@@ -1013,6 +1080,7 @@ async function triggerAnalysis() {
   try {
     const dataset = await analyzePlayerInBrowser({
       username,
+      platform,
       maxGames,
       signal: abortCtrl.signal,
       onProgress: ({ stage, current, total, message }) => {
@@ -1023,7 +1091,11 @@ async function triggerAnalysis() {
     });
 
     els.jobBanner.classList.add("hidden");
-    await refreshDatasetsList({ source: "local", username: dataset.summary.username });
+    await refreshDatasetsList({
+      source: "local",
+      username: dataset.summary.username,
+      platform: dataset.summary.platform || platform,
+    });
   } catch (err) {
     if (err.name === "AbortError") {
       els.jobMessage.textContent = "Analysis cancelled.";
@@ -1038,14 +1110,19 @@ async function triggerAnalysis() {
 }
 
 // Event bindings
+els.platformSelect.addEventListener("change", () => {
+  const isChessCom = els.platformSelect.value === "chesscom";
+  els.usernameInput.placeholder = isChessCom ? "Chess.com username" : "Lichess username";
+});
+
 els.datasetSelect.addEventListener("change", () => {
-  const { source, username } = parseSelectKey(els.datasetSelect.value);
-  loadPlayerDataset(username, source);
+  const { source, platform, username } = parseSelectKey(els.datasetSelect.value);
+  loadPlayerDataset(username, source, null, platform);
 });
 
 els.deleteLocalBtn.addEventListener("click", async () => {
   if (state.source !== "local" || !state.username) return;
-  await deleteLocalDataset(state.username);
+  await deleteLocalDataset(state.username, state.platform);
   await refreshDatasetsList();
 });
 
@@ -1251,5 +1328,13 @@ window.__geochessic = { state, embedder };
     state.viewMode = hash.view;
     els.viewModeSelect.value = hash.view;
   }
-  await refreshDatasetsList(hash.player ? { source: "prebaked", username: hash.player } : null);
+  await refreshDatasetsList(
+    hash.player
+      ? {
+          source: "prebaked",
+          username: hash.player,
+          platform: hash.platform === "chesscom" ? "chesscom" : "lichess",
+        }
+      : null
+  );
 })();
