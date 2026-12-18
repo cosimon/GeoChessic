@@ -1,6 +1,6 @@
-# Third-Party Licenses & Notices (GitHub Pages SPA)
+# Third-Party Licenses & Notices
 
-This document lists the third-party libraries, assets, model weights, and datasets used by the GeoChessic GitHub Pages Single Page Application.
+This document lists the third-party libraries, assets, model weights, and datasets used by GeoChessic.
 
 ---
 
@@ -112,7 +112,7 @@ POSSIBILITY OF SUCH DAMAGE.
 - **Location:** `models/lc0-791556-spa.onnx` (pruned and INT8-packed ONNX conversion of LCZero network `791556`, 192×15 SE-ResNet)
 - **Attribution & Status:**
   - Originating from the [Leela Chess Zero (Lc0)](https://lczero.org/) project.
-  - These neural network weights are distributed separately from the SPA's own source code license.
+  - These neural network weights are distributed separately from GeoChessic's own source code license.
   - The upstream LCZero engine is licensed under **GPL-3.0**, and its distributed self-play training datasets are licensed under the **Open Database License (ODbL v1.0)** / **Database Contents License (DbCL v1.0)**; upstream weight files do not carry a separate standalone software license file.
 
 ---

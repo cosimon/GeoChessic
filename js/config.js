@@ -1,4 +1,4 @@
-// Configuration constants and relative SPA paths for GeoChessic.
+// Configuration constants and relative asset paths for GeoChessic.
 
 export const MODEL_URL = "./models/lc0-791556-spa.onnx";
 export const MODEL_META_URL = "./models/model_meta.json";

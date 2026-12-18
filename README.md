@@ -1,6 +1,6 @@
 # GeoChessic
 
-A zero-backend, 100% client-side Single Page Application (SPA) port of GeoChessic that runs directly on GitHub Pages.
+A zero-backend, 100% client-side web application for GeoChessic that runs directly on GitHub Pages.
 
 ## Features
 - **Preloaded Dataset**: Instant exploration of `DrNykterstein` (269 positions) with 2D Map, 3D Manifold, and 2.5D Weakness Terrain views, Weakness Hotspots, HDBSCAN Clusters, Position Scrubber, and Geodesic Path Walker.

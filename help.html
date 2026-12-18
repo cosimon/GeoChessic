@@ -221,7 +221,7 @@
           <strong>Zero Backend &amp; Local Persistence:</strong> All neural network inference, manifold math, and dataset storage happen strictly inside your browser. Nothing is uploaded to any third-party server.
         </div>
         <ul>
-          <li><strong>Model Caching:</strong> On your first live analysis, the 13.1 MB ONNX model (<code>./models/lc0-791556-spa.onnx</code>) is fetched once and stored in the browser's <strong>Cache API</strong> (<code>geochessic-models-v1</code>), making subsequent runs start immediately.</li>
+          <li><strong>Model Caching:</strong> On your first live analysis, the 13.1 MB ONNX model is fetched once and stored in the browser's <strong>Cache API</strong> (<code>geochessic-models-v1</code>), making subsequent runs start immediately.</li>
           <li><strong>Compressed Local Storage &amp; Deduplicated Sync:</strong> Synced games, cached per-game embeddings, and manifold datasets are gzip-compressed and saved locally in your browser's <strong>IndexedDB</strong> under <em>Saved in Browser</em>. Syncing the same user again merges new games with your existing archive by unique game ID (a union without duplicates) and only runs neural inference on newly added games. You can revisit or <strong>Delete</strong> local data anytime.</li>
           <li><strong>WebGPU vs. WASM Speed:</strong> Modern Chromium/Edge browsers with WebGPU run 100 games (~500 positions / ~1,500 board evals) in a few seconds. If your browser falls back to single-threaded WASM CPU inference, start with <strong>30 or 50 games</strong> for faster results.</li>
         </ul>

@@ -1,4 +1,4 @@
-/* GeoChessic — Neural Geodesic Position Explorer SPA */
+/* GeoChessic — Neural Geodesic Position Explorer */
 
 import { METRICS } from "./config.js";
 import { embedder } from "./embedder.js";
