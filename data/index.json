@@ -1,0 +1,14 @@
+{
+  "datasets": [
+    {
+      "username": "DrNykterstein",
+      "file": "DrNykterstein.json",
+      "num_positions": 269,
+      "games_with_middlegames": 50,
+      "num_clusters": 6,
+      "avg_wdl_drop_3": 0.0331,
+      "avg_outcome_residual": 0.2681,
+      "analyzed_at": 1797556740
+    }
+  ]
+}

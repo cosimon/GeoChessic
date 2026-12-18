@@ -1,0 +1,31 @@
+{
+  "model_name": "lc0-791556-192x15-se",
+  "onnx_file": "lc0-791556-spa.onnx",
+  "input_name": "/input/planes",
+  "wdl_output": "/output/wdl",
+  "embedding_output": "/output/embedding",
+  "trunk_tensor": "/block14/conv2/mish",
+  "trunk_layout": "nchw",
+  "embedding_dim": 192,
+  "wdl_is_softmax": true,
+  "opset": 17,
+  "ops": [
+    "Abs",
+    "Add",
+    "Cast",
+    "Conv",
+    "Exp",
+    "Log",
+    "MatMul",
+    "Mul",
+    "Neg",
+    "ReduceMean",
+    "Relu",
+    "Reshape",
+    "Sigmoid",
+    "Softmax",
+    "Split",
+    "Tanh"
+  ],
+  "size_bytes": 13134887
+}

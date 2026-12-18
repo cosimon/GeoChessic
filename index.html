@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GeoChessic — Neural Geodesic Position Explorer (SPA)</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span class="brand-title">GeoChessic</span>
+      <span class="brand-sub">LCZero 192×15 Geodesic SPA</span>
+    </div>
+
+    <div class="controls-group">
+      <label class="ctrl-label">Dataset
+        <select id="datasetSelect" class="ctrl-select"></select>
+      </label>
+      <button id="deleteLocalBtn" class="btn btn-sm btn-danger hidden" title="Delete locally cached browser analysis">Delete</button>
+
+      <div class="analyze-form">
+        <input id="usernameInput" type="text" placeholder="Lichess username" class="ctrl-input" />
+        <select id="maxGamesSelect" class="ctrl-select" title="Max games to fetch from Lichess">
+          <option value="30">30 games</option>
+          <option value="50">50 games</option>
+          <option value="100" selected>100 games</option>
+          <option value="200">200 games</option>
+          <option value="400">400 games</option>
+        </select>
+        <button id="analyzeBtn" class="btn btn-primary">Analyze</button>
+      </div>
+    </div>
+
+    <div class="controls-group">
+      <label class="ctrl-label">Color By
+        <select id="metricSelect" class="ctrl-select">
+          <option value="wdl_drop_3" selected>3-Move WDL Drop</option>
+          <option value="outcome_residual">Outcome Residual</option>
+          <option value="wdl_drop_1">1-Move Drop</option>
+          <option value="expected_before">Lc0 Eval</option>
+        </select>
+      </label>
+
+      <label class="ctrl-label">Projection
+        <select id="projSelect" class="ctrl-select">
+          <option value="umap" selected>UMAP (Geodesic)</option>
+          <option value="isomap">Isomap (Geodesic)</option>
+        </select>
+      </label>
+
+      <label class="ctrl-label">View
+        <select id="viewModeSelect" class="ctrl-select">
+          <option value="2d" selected>2D Map</option>
+          <option value="3d">3D Manifold</option>
+          <option value="terrain">2.5D Weakness Terrain</option>
+        </select>
+      </label>
+
+      <label class="ctrl-check"><input id="edgesToggle" type="checkbox" /> k-NN Edges</label>
+      <label class="ctrl-check"><input id="decidedToggle" type="checkbox" /> Hide Decided</label>
+      <a href="./help.html" id="helpLink" class="btn btn-sm" title="How GeoChessic works">? Help</a>
+    </div>
+  </header>
+
+  <div id="jobBanner" class="job-banner hidden">
+    <span id="jobMessage">Working...</span>
+    <div class="progress-track"><div id="jobProgress" class="progress-fill"></div></div>
+    <button id="cancelBtn" class="btn btn-sm">Cancel</button>
+  </div>
+
+  <div class="stats-strip" id="statsStrip">
+    <span class="stat-pill">Loading precomputed datasets...</span>
+  </div>
+
+  <main class="workspace">
+    <!-- Left Sidebar: Hotspots & Clusters -->
+    <aside class="panel left-panel">
+      <div class="panel-tabs">
+        <button class="tab-btn active" data-tab="hotspots">Weakness Hotspots</button>
+        <button class="tab-btn" data-tab="clusters">Manifold Clusters</button>
+      </div>
+      <div id="hotspotsPane" class="list-pane"></div>
+      <div id="clustersPane" class="list-pane hidden"></div>
+    </aside>
+
+    <!-- Center: Interactive Manifold Canvas -->
+    <section class="panel center-panel">
+      <div class="canvas-toolbar">
+        <div class="toolbar-left">
+          <button id="fitBtn" class="btn btn-sm">Fit View</button>
+          <button id="walkModeBtn" class="btn btn-sm" title="Click another position to walk its geodesic path (or Shift+Click anytime)">Walk Geodesic To…</button>
+          <span id="canvasHint" class="hint-text">Click: inspect · Shift+Click: walk geodesic · Scroll: zoom · Drag: pan</span>
+        </div>
+        <div class="legend">
+          <span class="legend-label">Weak</span>
+          <span class="legend-bar"></span>
+          <span class="legend-label">Strong</span>
+        </div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="manifoldCanvas"></canvas>
+        <div id="mapTooltip" class="tooltip hidden"></div>
+      </div>
+    </section>
+
+    <!-- Right Sidebar: Position Inspector & Geodesic Neighbors -->
+    <aside class="panel right-panel">
+      <div id="inspectorEmpty" class="empty-state">
+        Click any position on the manifold or select a Weakness Hotspot to inspect its board, move sequence, and geodesic neighbors.
+        <br /><br />
+        <span class="muted">Runs 100% client-side in your browser using LCZero 791556 (192×15 SE-ResNet, 13 MB ONNX) via WebGPU/WASM + Lichess public API. <a href="./help.html" style="color: var(--accent);">Read how it works →</a></span>
+      </div>
+      <div id="inspectorBody" class="inspector-body hidden">
+        <div class="board-header">
+          <div>
+            <div id="posOpening" class="pos-title">Opening</div>
+            <div id="posSub" class="pos-sub">Move —</div>
+          </div>
+          <div class="board-actions">
+            <button id="flipBoardBtn" class="btn btn-sm" title="Flip board orientation">Flip</button>
+            <a id="lichessLink" class="btn btn-sm" target="_blank" rel="noopener">Lichess ↗</a>
+          </div>
+        </div>
+
+        <div id="mainBoardWrap" class="main-board-wrap"></div>
+
+        <div class="scrubber">
+          <button id="scrubFirst" class="btn btn-sm" title="Start of snapshot">|&lt;</button>
+          <button id="scrubPrev" class="btn btn-sm" title="Previous ply">&lt;</button>
+          <span id="scrubLabel" class="scrub-label">Ply 0 / 0</span>
+          <button id="scrubNext" class="btn btn-sm" title="Next ply">&gt;</button>
+          <button id="scrubLast" class="btn btn-sm" title="End of 3-move window">&gt;|</button>
+        </div>
+
+        <div class="wdl-bar-wrap">
+          <div class="wdl-bar">
+            <div id="wdlWin" class="wdl-seg wdl-w"></div>
+            <div id="wdlDraw" class="wdl-seg wdl-d"></div>
+            <div id="wdlLoss" class="wdl-seg wdl-l"></div>
+          </div>
+          <div id="wdlText" class="wdl-text">W — / D — / L —</div>
+        </div>
+
+        <div id="posMetrics" class="metrics-grid"></div>
+
+        <div class="neighbors-header">
+          <span>Geodesic Neighbors</span>
+          <span id="neighborsCount" class="muted"></span>
+        </div>
+        <div id="neighborsList" class="neighbors-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Bottom Drawer: Geodesic Path Walker -->
+  <section id="pathDrawer" class="path-drawer hidden">
+    <div class="path-header">
+      <div class="path-title-group">
+        <strong>Geodesic Path Walker</strong>
+        <span id="pathMetrics" class="path-metrics"></span>
+      </div>
+      <div class="path-controls">
+        <button id="pathPrevBtn" class="btn btn-sm">← Prev Step</button>
+        <button id="pathNextBtn" class="btn btn-sm">Next Step →</button>
+        <button id="pathCloseBtn" class="btn btn-sm">Close</button>
+      </div>
+    </div>
+    <div id="pathStrip" class="path-strip"></div>
+  </section>
+
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.webgpu.min.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

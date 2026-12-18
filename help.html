@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How GeoChessic Works — Neural Geodesic Position Explorer</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="help-page">
+  <header class="topbar help-topbar">
+    <div class="brand">
+      <span class="brand-dot"></span>
+      <span class="brand-title">GeoChessic</span>
+      <span class="brand-sub">How It Works</span>
+    </div>
+    <div class="controls-group">
+      <a href="./index.html" class="btn btn-primary">← Back to Explorer</a>
+    </div>
+  </header>
+
+  <div class="help-layout">
+    <nav class="help-toc" aria-label="Contents">
+      <div class="help-toc-title">On This Page</div>
+      <a href="#overview">1. What GeoChessic Does</a>
+      <a href="#pipeline">2. 5-Step Analysis Pipeline</a>
+      <a href="#metrics">3. Metrics &amp; Colors</a>
+      <a href="#controls">4. Exploring the Interface</a>
+      <a href="#privacy">5. Browser Execution &amp; Cache</a>
+    </nav>
+
+    <main class="help-main">
+      <section class="help-hero">
+        <h1>What GeoChessic Is Doing Under the Hood</h1>
+        <p>
+          GeoChessic finds recurring strategic blind spots across your middlegames—not by opening name,
+          but by grouping positions using the internal representations of a neural chess engine
+          and measuring geodesic distances across your games.
+        </p>
+      </section>
+
+      <section id="overview" class="help-section">
+        <h2>1. What GeoChessic Does</h2>
+        <p>
+          Traditional chess analytics group mistakes by ECO opening code or flag one-off blunders in individual games.
+          However, players often struggle in the <strong>same underlying pawn structure or piece configuration</strong>
+          even when reached through completely different openings (for example, an IQP or Carlsbad structure reached from both a Caro-Kann and a Queen's Gambit).
+        </p>
+        <p>
+          GeoChessic solves this by passing your middlegame positions through a Leela Chess Zero (LCZero) neural network
+          and extracting its <strong>192-dimensional internal trunk embedding</strong>—the network's own learned summary of the board's structural and tactical features.
+          Positions that feel similar to the engine land near each other on a curved manifold, allowing GeoChessic to surface
+          <strong>structural Weakness Hotspots</strong> and trace smooth transitions between them.
+        </p>
+      </section>
+
+      <section id="pipeline" class="help-section">
+        <h2>2. How Analysis Works (5-Step Pipeline)</h2>
+        <p>
+          Everything runs directly inside your browser tab when you enter a Lichess username and click <strong>Analyze</strong>:
+        </p>
+        <div class="pipeline-steps">
+          <div class="pipeline-step">
+            <span class="step-num">1</span>
+            <div class="step-body">
+              <h3>Stream Lichess Games (CORS NDJSON)</h3>
+              <p>
+                Fetches up to your selected number of rated standard games (<code>blitz</code>, <code>rapid</code>, <code>classical</code>)
+                directly from <code>lichess.org/api/games/user/&lt;username&gt;</code> using streaming NDJSON with automatic rate-limit backoff.
+              </p>
+            </div>
+          </div>
+
+          <div class="pipeline-step">
+            <span class="step-num">2</span>
+            <div class="step-body">
+              <h3>Extract Middlegame Snapshots</h3>
+              <p>
+                Replays every game with <code>chess.js</code> and samples player-to-move positions between plies <strong>16 and 80</strong>
+                with non-pawn material &ge; <strong>22</strong> (Q=9, R=5, B/N=3) and total pieces &ge; <strong>14</strong>,
+                spaced at least <strong>8 plies</strong> apart (at most <strong>6</strong> samples per game).
+                Each snapshot is encoded into LCZero's <code>112 × 8 × 8</code> classical input planes (8-ply history, repetition flags, castling, rule50, canonicalized to side-to-move).
+              </p>
+            </div>
+          </div>
+
+          <div class="pipeline-step">
+            <span class="step-num">3</span>
+            <div class="step-body">
+              <h3>Client-Side LCZero 791556 Neural Inference</h3>
+              <p>
+                Evaluates every snapshot <code>t</code>, its 1-ply reply <code>t+1</code>, and its 3-move lookahead <code>t+6</code>
+                using a compact <strong>13.1 MB ONNX</strong> version of LCZero <code>791556</code> (192×15 SE-ResNet, 3.1M training steps) via
+                <code>onnxruntime-web</code> on <strong>WebGPU</strong> (or single-threaded SIMD <strong>WASM</strong> fallback).
+                Produces both Win/Draw/Loss probabilities (<code>/output/wdl</code>) and the globally pooled 192-D trunk vector (<code>/output/embedding</code>).
+              </p>
+            </div>
+          </div>
+
+          <div class="pipeline-step">
+            <span class="step-num">4</span>
+            <div class="step-body">
+              <h3>Build the Cross-Game Spherical Geodesic Manifold</h3>
+              <p>
+                Mean-centers all 192-D embeddings to remove global anisotropy and L2-normalizes them onto the unit hypersphere <code>S¹⁹¹</code>.
+                Builds a symmetric <strong>k-NN graph (k = 12)</strong> weighted by spherical angle <code>d_S = arccos(uᵢ · uⱼ)</code>,
+                preferring neighbors from <em>different games</em> so consecutive moves from one game don't dominate.
+                Any disconnected clusters are joined by minimum-distance MST bridge edges, and shortest-path Dijkstra computes all-pairs geodesic distances <code>d_G</code>.
+              </p>
+            </div>
+          </div>
+
+          <div class="pipeline-step">
+            <span class="step-num">5</span>
+            <div class="step-body">
+              <h3>Projections, Clusters &amp; Shrinkage Hotspots</h3>
+              <p>
+                Projects <code>d_G</code> into 2D and 3D using <strong>UMAP</strong> and <strong>Isomap</strong>, discovers dense structural groups with <strong>HDBSCAN</strong>,
+                and scores every position's cross-game neighborhood using Gaussian kernel weights and Bayesian shrinkage
+                <code>n_eff / (n_eff + 5)</code>. Non-maximum suppression (40% neighbor overlap cap) produces the top 15 distinct Weakness Hotspots.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="metrics" class="help-section">
+        <h2>3. Understanding the Metrics &amp; Colors</h2>
+        <div class="color-scale-demo">
+          <span class="dot-weak">Weak / Crater (-0.32)</span>
+          <span class="legend-bar"></span>
+          <span class="dot-strong">Strong / Gain (+0.32)</span>
+        </div>
+        <p>
+          Points on the galaxy map are colored from <span class="dot-weak">coral red</span> (you lost expected score or underperformed)
+          through neutral slate to <span class="dot-strong">teal</span> (you gained expected score or outperformed).
+        </p>
+
+        <div class="metric-cards">
+          <div class="help-card">
+            <div class="help-card-title">3-Move WDL Drop <span class="badge badge-weak">Default</span></div>
+            <p>
+              <code>expected_after_3 − expected_before</code>. Measures how much your expected score changes over the next 3 full moves (6 plies).
+              Negative values mean the position deteriorated shortly after your move—ideal for catching recurring middlegame plan errors.
+            </p>
+          </div>
+
+          <div class="help-card">
+            <div class="help-card-title">Outcome Residual</div>
+            <p>
+              <code>actual_score − expected_before</code>, where game result is <code>1.0</code> (win), <code>0.5</code> (draw), or <code>0.0</code> (loss).
+              Highlights position types you consistently convert worse (or better) than the engine expects by the end of the game.
+            </p>
+          </div>
+
+          <div class="help-card">
+            <div class="help-card-title">1-Move Drop</div>
+            <p>
+              <code>(1 − opponent_expected_after_1) − expected_before</code>. Captures immediate single-move tactical inaccuracies right on that turn.
+            </p>
+          </div>
+
+          <div class="help-card">
+            <div class="help-card-title">Lc0 Eval (Expected Score)</div>
+            <p>
+              <code>P(Win) + 0.5 × P(Draw)</code> from LCZero <code>791556</code>'s WDL head before your move, ranging from 0% to 100%.
+            </p>
+          </div>
+
+          <div class="help-card">
+            <div class="help-card-title">Hotspot Score &amp; Hide Decided</div>
+            <p>
+              Shrinkage-weighted average performance across up to 20 closest cross-game neighbors.
+              Positions already decided before the move (<code>Lc0 Eval &lt; 8%</code> or <code>&gt; 92%</code>) are excluded from hotspot averaging and can be hidden on the map with <strong>Hide Decided</strong>.
+            </p>
+          </div>
+
+          <div class="help-card">
+            <div class="help-card-title">Curvature Ratio (d_G / d_S)</div>
+            <p>
+              Compares the multi-hop manifold path length <code>d_G</code> against the direct spherical chord <code>d_S</code>.
+              A ratio &gt; <code>1.0×</code> means positions connect along a curved chain of intermediate structures rather than a straight jump through empty space.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="controls" class="help-section">
+        <h2>4. Exploring the Interface</h2>
+
+        <h3>Map Views &amp; Navigation</h3>
+        <div class="controls-grid">
+          <div class="help-card">
+            <div class="help-card-title">2D Map / 3D Manifold / 2.5D Terrain</div>
+            <p>
+              <strong>2D Map</strong> shows the flattened manifold. <strong>3D Manifold</strong> adds a 3rd geometric axis.
+              <strong>2.5D Weakness Terrain</strong> keeps the 2D layout as a floor and raises/lowers points vertically by Hotspot Score so recurring blind spots appear as <span class="dot-weak">deep craters</span>.
+            </p>
+          </div>
+
+          <div class="help-card">
+            <div class="help-card-title">Mouse &amp; Keyboard Controls</div>
+            <p>
+              <kbd>Click</kbd> a dot to inspect · <kbd>Shift</kbd>+<kbd>Click</kbd> (or <strong>Walk Geodesic To…</strong>) to trace a shortest manifold path ·
+              <kbd>Scroll</kbd> to zoom · <kbd>Drag</kbd> to pan (2D) or orbit (3D/Terrain) · <kbd>Right-drag</kbd> / <kbd>Alt</kbd>+<kbd>Drag</kbd> to pan in 3D.
+            </p>
+          </div>
+        </div>
+
+        <h3>Panels &amp; Inspector</h3>
+        <ul>
+          <li><strong>Left Sidebar (Weakness Hotspots / Manifold Clusters):</strong> Ranked structural blind spots (non-overlapping prototypes) and HDBSCAN clusters. Clicking any card highlights its neighborhood on the map and loads the prototype board.</li>
+          <li><strong>Right Inspector:</strong> Shows the board with a blue arrow for the move you played, a <strong>6-ply move scrubber</strong> (<kbd>|&lt;</kbd> <kbd>&lt;</kbd> <kbd>&gt;</kbd> <kbd>&gt;|</kbd>) to step through the next 3 moves, a <strong>Flip</strong> toggle, a direct <strong>Lichess ↗</strong> link to that exact ply, WDL breakdown bar, and the 20 closest <strong>Geodesic Neighbors</strong>.</li>
+          <li><strong>Geodesic Path Walker (Bottom Drawer):</strong> Clicking <strong>Path</strong> on a neighbor (or <kbd>Shift</kbd>+<kbd>Click</kbd> on the map) walks step-by-step across the k-NN graph from position A to B. Use <kbd>←</kbd> and <kbd>→</kbd> arrow keys to step along the path. <span class="dot-warn">Orange arrows</span> indicate MST bridge edges connecting otherwise separate structural islands.</li>
+          <li><strong>k-NN Edges Toggle:</strong> Overlays the underlying cross-game similarity graph edges on the canvas.</li>
+        </ul>
+      </section>
+
+      <section id="privacy" class="help-section">
+        <h2>5. Browser Execution, Caching &amp; Performance</h2>
+        <div class="callout">
+          <strong>Zero Backend &amp; Local Persistence:</strong> All neural network inference, manifold math, and dataset storage happen strictly inside your browser. Nothing is uploaded to any third-party server.
+        </div>
+        <ul>
+          <li><strong>Model Caching:</strong> On your first live analysis, the 13.1 MB ONNX model (<code>./models/lc0-791556-spa.onnx</code>) is fetched once and stored in the browser's <strong>Cache API</strong> (<code>geochessic-models-v1</code>), making subsequent runs start immediately.</li>
+          <li><strong>Compressed Local Storage &amp; Deduplicated Sync:</strong> Synced games, cached per-game embeddings, and manifold datasets are gzip-compressed and saved locally in your browser's <strong>IndexedDB</strong> under <em>Saved in Browser</em>. Syncing the same user again merges new games with your existing archive by unique game ID (a union without duplicates) and only runs neural inference on newly added games. You can revisit or <strong>Delete</strong> local data anytime.</li>
+          <li><strong>WebGPU vs. WASM Speed:</strong> Modern Chromium/Edge browsers with WebGPU run 100 games (~500 positions / ~1,500 board evals) in a few seconds. If your browser falls back to single-threaded WASM CPU inference, start with <strong>30 or 50 games</strong> for faster results.</li>
+        </ul>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
