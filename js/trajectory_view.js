@@ -469,6 +469,25 @@ export function createTrajectoryView(opts) {
     els.axisBadge.innerHTML =
       `${esc(curveStr)}Plane: <strong>#${state.d1} × #${state.d2}</strong> (${esc(lenStr)}, ${esc(rankStr)}, ${scaleStr}) · ` +
       `${yStr}${lensStr}`;
+    const formatHintTitle = (axisLabel, d) => {
+      const m = sp.dimMeta?.[d];
+      if (!m) return `${axisLabel} #${d}`;
+      const rStr =
+        m.hint !== "Latent motif" && m.hintCorr
+          ? ` (r=${fmtSigned(m.hintCorr, 2)})`
+          : "";
+      return `${axisLabel} #${d}: ${m.hint}${rStr}`;
+    };
+    const titleParts = [
+      formatHintTitle("X", state.d1),
+      formatHintTitle("Z", state.d2),
+    ];
+    if (state.yMode === "best3d" && state.bestD3Info) {
+      titleParts.push(formatHintTitle("Y", state.bestD3Info.d3));
+    }
+    titleParts.push(formatHintTitle("4D", state.d4));
+    titleParts.push(formatHintTitle("5D", state.d5));
+    els.axisBadge.title = titleParts.join(" · ");
   }
 
   function updateNavBadge() {
@@ -1056,13 +1075,21 @@ export function createTrajectoryView(opts) {
 
       const card = document.createElement("div");
       card.className = "plane-card" + (isPlane ? " active" : isNav ? " active-45" : "");
+      const h1Title =
+        pl.hint1 !== "Latent motif" && pl.hint1Corr
+          ? `Dim #${pl.d1}: ${pl.hint1} (r=${fmtSigned(pl.hint1Corr, 2)})`
+          : `Dim #${pl.d1}: ${pl.hint1}`;
+      const h2Title =
+        pl.hint2 !== "Latent motif" && pl.hint2Corr
+          ? `Dim #${pl.d2}: ${pl.hint2} (r=${fmtSigned(pl.hint2Corr, 2)})`
+          : `Dim #${pl.d2}: ${pl.hint2}`;
       card.innerHTML = `
         <div class="card-top">
           <span class="card-title">#${pl.rank} · Dim ${pl.d1} × Dim ${pl.d2}</span>
           <span class="badge ${state.showWorstPlanes ? "badge-weak" : "badge-strong"}">L ${pl.totalLength2d.toFixed(1)}</span>
         </div>
         <div class="card-meta">${pl.avgStep2d.toFixed(3)} / seg · 3D L ${pl.totalLength3d.toFixed(1)}</div>
-        <div class="card-meta" title="${esc(pl.hint1)} / ${esc(pl.hint2)}">${esc(pl.hint1)} · ${esc(pl.hint2)}</div>
+        <div class="card-meta" title="${esc(`${h1Title} · ${h2Title}`)}">${esc(pl.hint1)} · ${esc(pl.hint2)}</div>
         <div class="plane-actions">
           <button class="btn btn-sm set-plane-btn${isPlane ? " active" : ""}">Set (X,Z)</button>
           <button class="btn btn-sm set-nav-btn${isNav ? " active" : ""}">Set (4D,5D)</button>
