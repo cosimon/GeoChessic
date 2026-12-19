@@ -70,6 +70,37 @@ body {
   padding: 1px 6px;
 }
 
+.mode-switch {
+  display: inline-flex;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.mode-btn {
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+
+.mode-btn:hover {
+  color: var(--text);
+}
+
+.mode-btn.active {
+  background: var(--accent);
+  color: #fff;
+}
+
 .controls-group {
   display: flex;
   align-items: center;
@@ -249,7 +280,8 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
-.tab-btn {
+.tab-btn,
+.tab-btn-5d {
   background: transparent;
   color: var(--muted);
   border: none;
@@ -260,7 +292,8 @@ body {
   border-bottom: 2px solid transparent;
 }
 
-.tab-btn.active {
+.tab-btn.active,
+.tab-btn-5d.active {
   color: var(--text);
   border-bottom-color: var(--accent);
   background: var(--panel-alt);
@@ -311,14 +344,17 @@ body {
 .card-top {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
 }
 
 .card-title {
   font-size: 12px;
   font-weight: 600;
-  white-space: nowrap;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -349,6 +385,44 @@ body {
 .card-meta {
   font-size: 11px;
   color: var(--muted);
+}
+
+.tag-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.pos-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  line-height: 1.2;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.tag-chip-enriched {
+  background: rgba(79, 140, 255, 0.12);
+  border-color: rgba(79, 140, 255, 0.35);
+  color: #b8d0ff;
+}
+
+.tag-lift {
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .center-panel {
@@ -406,6 +480,174 @@ body {
 
 #manifoldCanvas:active {
   cursor: grabbing;
+}
+
+/* ---------------- 5D Game Trajectory Space Mode ---------------- */
+
+.traj-toolbar-left {
+  flex-wrap: wrap;
+}
+
+.traj-stage {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  background: var(--border);
+}
+
+.traj-3d-wrap {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  background: radial-gradient(circle at center, #121926 0%, #0b0f16 100%);
+}
+
+#traj3dCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+}
+
+#traj3dCanvas:active {
+  cursor: grabbing;
+}
+
+.traj-axis-badge {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  background: rgba(12, 16, 23, 0.84);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.traj-axis-badge strong {
+  color: var(--text);
+}
+
+.traj-trace-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  background: rgba(12, 16, 23, 0.92);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  backdrop-filter: blur(8px);
+  z-index: 6;
+}
+
+.traj-trace-bar.hidden {
+  display: none;
+}
+
+.traj-trace-slider {
+  flex: 1;
+  min-width: 90px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.traj-trace-label {
+  font-size: 11px;
+  color: var(--text);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  min-width: 110px;
+  text-align: center;
+}
+
+.traj-games-status {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 8px;
+  font-size: 11px;
+  color: var(--muted);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 4px;
+}
+
+.traj-games-status strong {
+  color: var(--text);
+}
+
+.plane-summary {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.plane-summary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.plane-card,
+.game-card {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plane-card.active,
+.game-card.active {
+  border-color: var(--accent);
+}
+
+.plane-card.active-45 {
+  border-color: var(--warn);
+}
+
+.game-card {
+  cursor: pointer;
+}
+
+.game-card:hover {
+  border-color: var(--accent);
+}
+
+.plane-actions {
+  display: flex;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.plane-actions .btn {
+  flex: 1;
+  justify-content: center;
+}
+
+@media (max-width: 1180px) {
+  .traj-stage {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(320px, 1fr) 310px;
+  }
 }
 
 .tooltip {

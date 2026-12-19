@@ -1,6 +1,7 @@
 /* GeoChessic — Neural Geodesic Position Explorer */
 
 import { METRICS } from "./config.js";
+import { extractDenseTrajectories, loadCachedDenseTrajectories } from "./dense_extractor.js";
 import { embedder } from "./embedder.js";
 import { queryGeodesicNeighbors, queryGeodesicPath } from "./manifold.js";
 import { analyzePlayerInBrowser } from "./pipeline.js";
@@ -12,8 +13,11 @@ import {
   loadPrebakedDataset,
   loadPrebakedIndex,
 } from "./storage.js";
+import { getTagLabel } from "./tags.js";
+import { createTrajectoryView } from "./trajectory_view.js";
 
 const state = {
+  appMode: "manifold", // "manifold" | "5d"
   username: null,
   platform: "lichess",
   source: null, // "prebaked" | "local"
@@ -45,9 +49,13 @@ const state = {
   dragMoved: false,
   dragStart: { x: 0, y: 0 },
   activeAbort: null,
+  denseLoadPromise: null,
+  denseAutoAttemptedKeys: new Set(),
 };
 
 const els = {
+  modeManifoldBtn: document.getElementById("modeManifoldBtn"),
+  mode5dBtn: document.getElementById("mode5dBtn"),
   datasetSelect: document.getElementById("datasetSelect"),
   deleteLocalBtn: document.getElementById("deleteLocalBtn"),
   platformSelect: document.getElementById("platformSelect"),
@@ -88,6 +96,7 @@ const els = {
   wdlLoss: document.getElementById("wdlLoss"),
   wdlText: document.getElementById("wdlText"),
   posMetrics: document.getElementById("posMetrics"),
+  posTags: document.getElementById("posTags"),
   neighborsCount: document.getElementById("neighborsCount"),
   neighborsList: document.getElementById("neighborsList"),
   pathDrawer: document.getElementById("pathDrawer"),
@@ -96,6 +105,30 @@ const els = {
   pathPrevBtn: document.getElementById("pathPrevBtn"),
   pathNextBtn: document.getElementById("pathNextBtn"),
   pathCloseBtn: document.getElementById("pathCloseBtn"),
+  planesPane: document.getElementById("planesPane"),
+  gamesPane: document.getElementById("gamesPane"),
+  trajFitBtn: document.getElementById("trajFitBtn"),
+  trajColorSelect: document.getElementById("trajColorSelect"),
+  trajNormSelect: document.getElementById("trajNormSelect"),
+  trajYAxisSelect: document.getElementById("trajYAxisSelect"),
+  trajDenseBtn: document.getElementById("trajDenseBtn"),
+  trajUseDenseWrap: document.getElementById("trajUseDenseWrap"),
+  trajUseDenseToggle: document.getElementById("trajUseDenseToggle"),
+  trajTraceBar: document.getElementById("trajTraceBar"),
+  trajTraceFirst: document.getElementById("trajTraceFirst"),
+  trajTracePrev: document.getElementById("trajTracePrev"),
+  trajTracePlay: document.getElementById("trajTracePlay"),
+  trajTraceNext: document.getElementById("trajTraceNext"),
+  trajTraceLast: document.getElementById("trajTraceLast"),
+  trajTraceSlider: document.getElementById("trajTraceSlider"),
+  trajTraceLabel: document.getElementById("trajTraceLabel"),
+  trajTraceClose: document.getElementById("trajTraceClose"),
+  traj3dCanvas: document.getElementById("traj3dCanvas"),
+  trajAxisBadge: document.getElementById("trajAxisBadge"),
+  trajTooltip: document.getElementById("trajTooltip"),
+  trajResetDimsBtn: document.getElementById("trajResetDimsBtn"),
+  trajD1Select: document.getElementById("trajD1Select"),
+  trajD2Select: document.getElementById("trajD2Select"),
 };
 
 function esc(str) {
@@ -257,6 +290,16 @@ function syncUrlHash() {
   if (state.metric !== "wdl_drop_3") params.set("metric", state.metric);
   if (state.projection !== "umap") params.set("proj", state.projection);
   if (state.viewMode !== "2d") params.set("view", state.viewMode);
+  if (state.appMode === "5d") {
+    params.set("mode", "5d");
+    const dims = trajView?.getDims?.();
+    if (dims && dims.length >= 2) {
+      params.set("dims", dims.slice(0, 2).join(","));
+    }
+    if (trajView?.getYMode?.() === "best3d") {
+      params.set("y", "best3d");
+    }
+  }
   const next = params.toString();
   history.replaceState(null, "", next ? `#${next}` : "#");
 }
@@ -270,6 +313,9 @@ function readUrlHash() {
     metric: params.get("metric"),
     proj: params.get("proj"),
     view: params.get("view"),
+    mode: params.get("mode"),
+    dims: params.get("dims"),
+    y: params.get("y"),
   };
 }
 
@@ -431,6 +477,35 @@ async function loadPlayerDataset(
   els.deleteLocalBtn.classList.toggle("hidden", source !== "local");
 
   applyOverviewForMetric(true);
+  trajView.setDataset(ds, null);
+  state.denseLoadPromise = null;
+  if (ds?.summary?.username) {
+    const reqUser = ds.summary.username;
+    const reqPlat = state.platform;
+    const reqSource = source;
+    const p = loadCachedDenseTrajectories(reqUser, reqPlat)
+      .then((dense) => {
+        if (
+          dense &&
+          state.source === reqSource &&
+          state.username === reqUser &&
+          state.platform === reqPlat
+        ) {
+          trajView.setDenseDataset(dense, true);
+        }
+        return dense;
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (state.denseLoadPromise === p) {
+          state.denseLoadPromise = null;
+        }
+      });
+    state.denseLoadPromise = p;
+    if (state.appMode === "5d" && source === "local") {
+      maybeAutoExtractDense();
+    }
+  }
   syncUrlHash();
 }
 
@@ -477,6 +552,20 @@ function renderStatsStrip(s) {
   `;
 }
 
+function renderEnrichedTagChips(enrichedTags, maxChips = 3) {
+  if (!enrichedTags || !enrichedTags.length) return "";
+  const chips = enrichedTags
+    .slice(0, maxChips)
+    .map(
+      (t) =>
+        `<span class="tag-chip tag-chip-enriched" title="${esc(
+          `${t.pct}% here vs ${t.bg_pct}% overall (${t.lift.toFixed(2)}×, p=${t.p_value})`
+        )}">${esc(t.label)} <span class="tag-lift">${t.lift.toFixed(1)}×</span></span>`
+    )
+    .join("");
+  return `<div class="tag-chips">${chips}</div>`;
+}
+
 function renderHotspots(hotspots) {
   els.hotspotsPane.innerHTML = "";
   if (!hotspots.length) {
@@ -487,14 +576,17 @@ function renderHotspots(hotspots) {
     const card = document.createElement("div");
     card.className = "card" + (state.selectedIdx === h.prototype_idx ? " active" : "");
     const opStr = (h.top_openings || []).map((o) => `${o.name} (${o.count})`).join(", ");
+    const displayTitle = h.title || h.top_openings[0]?.name || "Structure";
+    const chipsHtml = renderEnrichedTagChips(h.enriched_tags, 3);
     card.innerHTML = `
       <div class="mini-board">${renderBoardSvg(h.fen, h.player_color, h.played_move_uci)}</div>
       <div class="card-body">
         <div class="card-top">
-          <span class="card-title">#${h.rank} · ${esc(h.top_openings[0]?.name || "Structure")}</span>
+          <span class="card-title" title="${esc(displayTitle)}">#${h.rank} · ${esc(displayTitle)}</span>
           <span class="badge ${badgeClass(h.mean_residual)}">${fmtSigned(h.mean_residual)}</span>
         </div>
         <div class="card-meta">${h.n_games} games · Lc0 eval ${(h.avg_expected_before * 100).toFixed(0)}% · Win ${(h.win_rate * 100).toFixed(0)}%</div>
+        ${chipsHtml}
         <div class="card-meta" title="${esc(opStr)}">${esc(opStr)}</div>
       </div>
     `;
@@ -516,14 +608,17 @@ function renderClusters(clusters) {
     const card = document.createElement("div");
     card.className = "card";
     const opStr = (c.top_openings || []).map((o) => `${o.name} (${o.count})`).join(", ");
+    const displayTitle = c.title || `Cluster ${c.cluster_id}`;
+    const chipsHtml = renderEnrichedTagChips(c.enriched_tags, 3);
     card.innerHTML = `
       <div class="mini-board">${renderBoardSvg(c.medoid_fen, c.medoid_color)}</div>
       <div class="card-body">
         <div class="card-top">
-          <span class="card-title">Cluster ${c.cluster_id} (${c.size} pos)</span>
+          <span class="card-title" title="${esc(displayTitle)}">${esc(displayTitle)}</span>
           <span class="badge ${badgeClass(c.mean_wdl_drop_3)}">${fmtSigned(c.mean_wdl_drop_3)}</span>
         </div>
-        <div class="card-meta">${c.n_games} games · Residual ${fmtSigned(c.mean_outcome_residual)} · Win ${(c.win_rate * 100).toFixed(0)}%</div>
+        <div class="card-meta">Cluster ${c.cluster_id} · ${c.size} pos · ${c.n_games} games · Res ${fmtSigned(c.mean_outcome_residual)} · Win ${(c.win_rate * 100).toFixed(0)}%</div>
+        ${chipsHtml}
         <div class="card-meta" title="${esc(opStr)}">${esc(opStr)}</div>
       </div>
     `;
@@ -936,6 +1031,59 @@ function selectPosition(idx, keepHighlight = false) {
   drawManifold();
 }
 
+function selectDensePosition(denseDs, idx) {
+  if (!denseDs || idx === null || !denseDs.positions[idx]) return;
+  const pos = denseDs.positions[idx];
+  const n = denseDs.positions.length;
+  const dim = denseDs.embeddingDim || 192;
+  const emb = denseDs.unitEmbeddings;
+
+  // Compute nearest spherical neighbors directly from unit embeddings
+  const offI = idx * dim;
+  const dists = [];
+  for (let j = 0; j < n; j++) {
+    if (j === idx) continue;
+    const offJ = j * dim;
+    let dot = 0;
+    for (let k = 0; k < dim; k++) dot += emb[offI + k] * emb[offJ + k];
+    if (dot > 1) dot = 1;
+    else if (dot < -1) dot = -1;
+    const ang = Math.acos(dot);
+    dists.push({ j, ang });
+  }
+  dists.sort((a, b) => a.ang - b.ang);
+  const neighbors = dists.slice(0, 12).map(({ j, ang }) => {
+    const np = denseDs.positions[j];
+    return {
+      node_idx: j,
+      fen: np.fen,
+      player_color: np.player_color,
+      opening_name: np.opening_name,
+      move_number: np.move_number,
+      geodesic_dist: ang,
+      spherical_dist: ang,
+      hops: 1,
+      wdl_drop_3: np.wdl_drop_3 ?? 0,
+    };
+  });
+
+  state.selectedIdx = null;
+  state.scrubPly = 0;
+  state.selectedDetail = {
+    isDense: true,
+    denseDataset: denseDs,
+    position: {
+      ...pos,
+      cluster_id: -1,
+      hotspot_score: 0,
+    },
+    neighbors,
+  };
+  state.boardFlip = pos.player_color === "black";
+  state.selectedNeighborsSet.clear();
+  renderInspector();
+}
+
 function renderInspector() {
   const detail = state.selectedDetail;
   if (!detail) return;
@@ -944,8 +1092,18 @@ function renderInspector() {
   els.inspectorEmpty.classList.add("hidden");
   els.inspectorBody.classList.remove("hidden");
 
+  const clusterObj =
+    !detail.isDense && p.cluster_id >= 0 ? state.dataset?.clusterById?.get(p.cluster_id) : null;
+  const clusterStr = detail.isDense
+    ? "Full-Game Curve"
+    : p.cluster_id >= 0
+    ? clusterObj?.title
+      ? `Cluster ${p.cluster_id}: ${clusterObj.title}`
+      : `Cluster ${p.cluster_id}`
+    : "Unclustered";
+
   els.posOpening.textContent = p.opening_name || "Unknown Opening";
-  els.posSub.textContent = `Move ${p.move_number} (${p.player_color}) · Played ${p.played_move_san} · Cluster ${p.cluster_id}`;
+  els.posSub.textContent = `Move ${p.move_number} (${p.player_color}) · Played ${p.played_move_san} · ${clusterStr}`;
   if (p.game_url) {
     els.gameLink.href = p.game_url;
     els.gameLink.textContent = p.game_url.includes("chess.com") ? "Chess.com ↗" : "Lichess ↗";
@@ -975,25 +1133,56 @@ function renderInspector() {
     <div class="metric-box"><div class="metric-k">Hotspot Score</div><div class="metric-v">${fmtSigned(p.hotspot_score)}</div></div>
   `;
 
-  els.neighborsCount.textContent = `${detail.neighbors.length} closest on manifold`;
+  const posDomainTags = p.domain_tags || [];
+  if (posDomainTags.length > 0) {
+    const clusterEnrichedMap = new Map(
+      (clusterObj?.enriched_tags || []).map((t) => [t.id, t])
+    );
+    els.posTags.innerHTML = posDomainTags
+      .map((tagId) => {
+        const enriched = clusterEnrichedMap.get(tagId);
+        if (enriched) {
+          return `<span class="tag-chip tag-chip-enriched" title="${esc(
+            `Enriched in Cluster ${p.cluster_id}: ${enriched.pct}% vs ${enriched.bg_pct}% overall (${enriched.lift.toFixed(2)}×, p=${enriched.p_value})`
+          )}">${esc(getTagLabel(tagId))}</span>`;
+        }
+        return `<span class="tag-chip">${esc(getTagLabel(tagId))}</span>`;
+      })
+      .join("");
+    els.posTags.classList.remove("hidden");
+  } else {
+    els.posTags.innerHTML = "";
+    els.posTags.classList.add("hidden");
+  }
+
+  els.neighborsCount.textContent = detail.isDense
+    ? `${detail.neighbors.length} closest (spherical)`
+    : `${detail.neighbors.length} closest on manifold`;
   els.neighborsList.innerHTML = "";
   for (const n of detail.neighbors) {
     const row = document.createElement("div");
     row.className = "nbr-row";
+    const pathBtnHtml = detail.isDense
+      ? ""
+      : `<button class="btn btn-sm walk-nbr-btn" title="Walk geodesic path from current position">Path</button>`;
     row.innerHTML = `
       <div class="nbr-board">${renderBoardSvg(n.fen, n.player_color)}</div>
       <div class="nbr-info">
         <div class="nbr-title">${esc(n.opening_name)} (Move ${n.move_number})</div>
         <div class="nbr-sub">d_G ${n.geodesic_dist.toFixed(3)} · d_S ${n.spherical_dist.toFixed(3)} · ${n.hops} hop · 3m ${fmtSigned(n.wdl_drop_3)}</div>
       </div>
-      <button class="btn btn-sm walk-nbr-btn" title="Walk geodesic path from current position">Path</button>
+      ${pathBtnHtml}
     `;
     row.addEventListener("click", (ev) => {
-      if (ev.target.classList.contains("walk-nbr-btn")) {
+      if (!detail.isDense && ev.target.classList.contains("walk-nbr-btn")) {
         ev.stopPropagation();
         loadGeodesicPath(p.id, n.node_idx);
+      } else if (detail.isDense) {
+        selectDensePosition(detail.denseDataset, n.node_idx);
+        trajView.setSelectedIdx(n.node_idx);
       } else {
         selectPosition(n.node_idx, true);
+        if (state.appMode === "5d") trajView.setSelectedIdx(n.node_idx);
       }
     });
     els.neighborsList.appendChild(row);
@@ -1109,7 +1298,163 @@ async function triggerAnalysis() {
   }
 }
 
+async function maybeAutoExtractDense() {
+  if (state.appMode !== "5d" || state.source !== "local" || !state.username) return;
+  const targetUser = state.username;
+  const targetPlat = state.platform;
+  if (state.denseLoadPromise) {
+    await state.denseLoadPromise;
+  }
+  if (
+    state.appMode !== "5d" ||
+    state.source !== "local" ||
+    state.username !== targetUser ||
+    state.platform !== targetPlat ||
+    trajView.hasDenseDataset() ||
+    state.activeAbort
+  ) {
+    return;
+  }
+  const key = `${targetPlat}:${targetUser.toLowerCase()}`;
+  if (state.denseAutoAttemptedKeys.has(key)) return;
+  state.denseAutoAttemptedKeys.add(key);
+  await triggerDenseExtract();
+}
+
+async function triggerDenseExtract() {
+  if (!state.username) return;
+  state.denseAutoAttemptedKeys.add(`${state.platform}:${state.username.toLowerCase()}`);
+  if (state.activeAbort) {
+    state.activeAbort.abort();
+  }
+  const abortCtrl = new AbortController();
+  state.activeAbort = abortCtrl;
+
+  els.trajDenseBtn.disabled = true;
+  els.cancelBtn.disabled = false;
+  els.jobBanner.classList.remove("hidden");
+  els.jobMessage.textContent = `Extracting ply-by-ply full games for ${state.username}...`;
+  els.jobProgress.style.width = "5%";
+
+  try {
+    const denseDs = await extractDenseTrajectories({
+      username: state.username,
+      platform: state.platform,
+      stridePlies: 1,
+      maxGames: 25,
+      signal: abortCtrl.signal,
+      onProgress: ({ stage, current, total, message }) => {
+        els.jobMessage.textContent = message || stage;
+        const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 20;
+        els.jobProgress.style.width = `${Math.max(8, pct)}%`;
+      },
+    });
+    els.jobBanner.classList.add("hidden");
+    trajView.setDenseDataset(denseDs, true);
+  } catch (err) {
+    if (err.name === "AbortError") {
+      els.jobMessage.textContent = "Full-game extraction cancelled.";
+      setTimeout(() => els.jobBanner.classList.add("hidden"), 1200);
+    } else {
+      els.jobMessage.textContent = `Failed: ${err.message}`;
+    }
+  } finally {
+    if (state.activeAbort === abortCtrl) state.activeAbort = null;
+    els.trajDenseBtn.disabled = false;
+  }
+}
+
+const trajView = createTrajectoryView({
+  els: {
+    canvas3d: els.traj3dCanvas,
+    tooltip: els.trajTooltip,
+    planesPane: els.planesPane,
+    gamesPane: els.gamesPane,
+    axisBadge: els.trajAxisBadge,
+    d1Select: els.trajD1Select,
+    d2Select: els.trajD2Select,
+    resetDimsBtn: els.trajResetDimsBtn,
+    colorModeSelect: els.trajColorSelect,
+    normSelect: els.trajNormSelect,
+    yAxisSelect: els.trajYAxisSelect,
+    denseBtn: els.trajDenseBtn,
+    denseToggleLabel: els.trajUseDenseWrap,
+    denseToggle: els.trajUseDenseToggle,
+    traceBar: els.trajTraceBar,
+    traceFirstBtn: els.trajTraceFirst,
+    tracePrevBtn: els.trajTracePrev,
+    tracePlayBtn: els.trajTracePlay,
+    traceNextBtn: els.trajTraceNext,
+    traceLastBtn: els.trajTraceLast,
+    traceSlider: els.trajTraceSlider,
+    traceLabel: els.trajTraceLabel,
+    traceCloseBtn: els.trajTraceClose,
+  },
+  onSelectPosition: (idx, activeDs) => {
+    if (activeDs?.isDense) {
+      selectDensePosition(activeDs, idx);
+    } else {
+      selectPosition(idx, true);
+    }
+  },
+  onParamsChange: () => syncUrlHash(),
+  onRequestDenseExtract: triggerDenseExtract,
+  getMetric: () => state.metric,
+  valueToColor,
+  esc,
+  fmtSigned,
+});
+
+function setAppMode(mode) {
+  const nextMode = mode === "5d" ? "5d" : "manifold";
+  state.appMode = nextMode;
+  const is5d = nextMode === "5d";
+
+  els.modeManifoldBtn.classList.toggle("active", !is5d);
+  els.modeManifoldBtn.setAttribute("aria-selected", String(!is5d));
+  els.mode5dBtn.classList.toggle("active", is5d);
+  els.mode5dBtn.setAttribute("aria-selected", String(is5d));
+
+  document.querySelectorAll(".manifold-only").forEach((el) => el.classList.toggle("hidden", is5d));
+  document.querySelectorAll(".mode5d-only").forEach((el) => el.classList.toggle("hidden", !is5d));
+
+  // Preserve active left-panel sub-tab within each mode
+  if (!is5d) {
+    const activeTab = document.querySelector(".tab-btn.active")?.dataset.tab || "hotspots";
+    els.hotspotsPane.classList.toggle("hidden", activeTab !== "hotspots");
+    els.clustersPane.classList.toggle("hidden", activeTab !== "clusters");
+    if (state.pathData) els.pathDrawer.classList.remove("hidden");
+  } else {
+    els.pathDrawer.classList.add("hidden");
+    const activeTab5d = document.querySelector(".tab-btn-5d.active")?.dataset.tab5d || "planes";
+    els.planesPane.classList.toggle("hidden", activeTab5d !== "planes");
+    els.gamesPane.classList.toggle("hidden", activeTab5d !== "games");
+  }
+
+  trajView.setActive(is5d);
+  if (is5d) {
+    maybeAutoExtractDense();
+  } else {
+    requestAnimationFrame(() => drawManifold());
+  }
+  syncUrlHash();
+}
+
 // Event bindings
+els.modeManifoldBtn.addEventListener("click", () => setAppMode("manifold"));
+els.mode5dBtn.addEventListener("click", () => setAppMode("5d"));
+els.trajFitBtn.addEventListener("click", () => trajView.fitCamera());
+
+document.querySelectorAll(".tab-btn-5d").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".tab-btn-5d").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    const tab = btn.dataset.tab5d;
+    els.planesPane.classList.toggle("hidden", tab !== "planes");
+    els.gamesPane.classList.toggle("hidden", tab !== "games");
+  });
+});
+
 els.platformSelect.addEventListener("change", () => {
   const isChessCom = els.platformSelect.value === "chesscom";
   els.usernameInput.placeholder = isChessCom ? "Chess.com username" : "Lichess username";
@@ -1137,6 +1482,7 @@ els.usernameInput.addEventListener("keydown", (e) => {
 els.metricSelect.addEventListener("change", () => {
   state.metric = els.metricSelect.value;
   applyOverviewForMetric(false);
+  if (state.appMode === "5d") trajView.redraw();
   syncUrlHash();
 });
 els.projSelect.addEventListener("change", () => {
@@ -1257,9 +1603,15 @@ window.addEventListener("mousemove", (e) => {
       const rect = els.canvas.getBoundingClientRect();
       els.tooltip.style.left = `${Math.min(rect.width - 220, e.clientX - rect.left + 12)}px`;
       els.tooltip.style.top = `${Math.min(rect.height - 80, e.clientY - rect.top + 12)}px`;
+      const clusterLine =
+        p.cluster_id >= 0
+          ? p.cluster_title
+            ? `Cluster ${p.cluster_id}: ${esc(p.cluster_title)}`
+            : `Cluster ${p.cluster_id}`
+          : "Unclustered";
       els.tooltip.innerHTML = `
         <strong>${esc(p.opening)}</strong><br/>
-        Move ${p.move_number} (${p.player_color}) · Cluster ${p.cluster_id}<br/>
+        Move ${p.move_number} (${p.player_color}) · ${clusterLine}<br/>
         Lc0 Eval: ${(p.expected_before * 100).toFixed(0)}% · 3m Drop: ${fmtSigned(p.wdl_drop_3)}<br/>
         Residual: ${fmtSigned(p.outcome_residual)}
       `;
@@ -1308,10 +1660,13 @@ els.canvas.addEventListener(
   { passive: false }
 );
 
-window.addEventListener("resize", drawManifold);
+window.addEventListener("resize", () => {
+  if (state.appMode === "5d") trajView.redraw();
+  else drawManifold();
+});
 
 // Expose runtime handles for inspection/smoke testing
-window.__geochessic = { state, embedder };
+window.__geochessic = { state, embedder, trajView };
 
 // Initialize UI from URL hash + load datasets
 (async function boot() {
@@ -1328,6 +1683,15 @@ window.__geochessic = { state, embedder };
     state.viewMode = hash.view;
     els.viewModeSelect.value = hash.view;
   }
+  if (hash.dims) {
+    const parsedDims = hash.dims.split(",").map((s) => Number(s.trim()));
+    if (parsedDims.length >= 2 && parsedDims.slice(0, 2).every((v) => Number.isInteger(v) && v >= 0)) {
+      trajView.setDims(parsedDims[0], parsedDims[1]);
+    }
+  }
+  if (hash.y === "best3d") {
+    trajView.setYMode("best3d");
+  }
   await refreshDatasetsList(
     hash.player
       ? {
@@ -1337,4 +1701,7 @@ window.__geochessic = { state, embedder };
         }
       : null
   );
+  if (hash.mode === "5d") {
+    setAppMode("5d");
+  }
 })();

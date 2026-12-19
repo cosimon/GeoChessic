@@ -14,6 +14,11 @@
       <span class="brand-sub">LCZero 192×15 Geodesic Explorer</span>
     </div>
 
+    <div class="mode-switch" role="tablist" aria-label="Workspace mode">
+      <button id="modeManifoldBtn" class="mode-btn active" role="tab" aria-selected="true">Manifold Explorer</button>
+      <button id="mode5dBtn" class="mode-btn" role="tab" aria-selected="false">Gamespace Explorer</button>
+    </div>
+
     <div class="controls-group">
       <label class="ctrl-label">Dataset
         <select id="datasetSelect" class="ctrl-select"></select>
@@ -47,14 +52,14 @@
         </select>
       </label>
 
-      <label class="ctrl-label">Projection
+      <label class="ctrl-label manifold-only">Projection
         <select id="projSelect" class="ctrl-select">
           <option value="umap" selected>UMAP (Geodesic)</option>
           <option value="isomap">Isomap (Geodesic)</option>
         </select>
       </label>
 
-      <label class="ctrl-label">View
+      <label class="ctrl-label manifold-only">View
         <select id="viewModeSelect" class="ctrl-select">
           <option value="2d" selected>2D Map</option>
           <option value="3d">3D Manifold</option>
@@ -62,8 +67,8 @@
         </select>
       </label>
 
-      <label class="ctrl-check"><input id="edgesToggle" type="checkbox" /> k-NN Edges</label>
-      <label class="ctrl-check"><input id="decidedToggle" type="checkbox" /> Hide Decided</label>
+      <label class="ctrl-check manifold-only"><input id="edgesToggle" type="checkbox" /> k-NN Edges</label>
+      <label class="ctrl-check manifold-only"><input id="decidedToggle" type="checkbox" /> Hide Decided</label>
       <a href="./help.html" id="helpLink" class="btn btn-sm" title="How GeoChessic works">? Help</a>
     </div>
   </header>
@@ -79,19 +84,26 @@
   </div>
 
   <main class="workspace">
-    <!-- Left Sidebar: Hotspots & Clusters -->
+    <!-- Left Sidebar: Hotspots & Clusters (Manifold) / Ranked Planes & Games (5D) -->
     <aside class="panel left-panel">
-      <div class="panel-tabs">
+      <div class="panel-tabs manifold-only">
         <button class="tab-btn active" data-tab="hotspots">Weakness Hotspots</button>
         <button class="tab-btn" data-tab="clusters">Manifold Clusters</button>
       </div>
-      <div id="hotspotsPane" class="list-pane"></div>
-      <div id="clustersPane" class="list-pane hidden"></div>
+      <div id="hotspotsPane" class="list-pane manifold-only"></div>
+      <div id="clustersPane" class="list-pane hidden manifold-only"></div>
+
+      <div class="panel-tabs mode5d-only hidden">
+        <button class="tab-btn-5d active" data-tab5d="planes">Ranked Planes</button>
+        <button class="tab-btn-5d" data-tab5d="games">Games</button>
+      </div>
+      <div id="planesPane" class="list-pane mode5d-only hidden"></div>
+      <div id="gamesPane" class="list-pane mode5d-only hidden"></div>
     </aside>
 
-    <!-- Center: Interactive Manifold Canvas -->
+    <!-- Center: Interactive Manifold Canvas / 5D Trajectory Space -->
     <section class="panel center-panel">
-      <div class="canvas-toolbar">
+      <div class="canvas-toolbar manifold-only">
         <div class="toolbar-left">
           <button id="fitBtn" class="btn btn-sm">Fit View</button>
           <button id="walkModeBtn" class="btn btn-sm" title="Click another position to walk its geodesic path (or Shift+Click anytime)">Walk Geodesic To…</button>
@@ -103,9 +115,61 @@
           <span class="legend-label">Strong</span>
         </div>
       </div>
-      <div class="canvas-wrap">
+      <div class="canvas-wrap manifold-only">
         <canvas id="manifoldCanvas"></canvas>
         <div id="mapTooltip" class="tooltip hidden"></div>
+      </div>
+
+      <!-- 5D Game Trajectory Space Mode -->
+      <div id="trajToolbar" class="canvas-toolbar mode5d-only hidden">
+        <div class="toolbar-left traj-toolbar-left">
+          <button id="trajFitBtn" class="btn btn-sm">Fit View</button>
+          <label class="ctrl-label">Color
+            <select id="trajColorSelect" class="ctrl-select">
+              <option value="metric" selected>Active Metric</option>
+              <option value="outcome">Game Outcome</option>
+              <option value="game">By Game</option>
+            </select>
+          </label>
+          <label class="ctrl-label">Scale
+            <select id="trajNormSelect" class="ctrl-select" title="Standardize NN dimensions before measuring total line length">
+              <option value="zscore" selected>Standardized</option>
+              <option value="raw">Raw Scale</option>
+            </select>
+          </label>
+          <label class="ctrl-label">X
+            <select id="trajD1Select" class="ctrl-select"></select>
+          </label>
+          <label class="ctrl-label">Z
+            <select id="trajD2Select" class="ctrl-select"></select>
+          </label>
+          <label class="ctrl-label">Y Axis
+            <select id="trajYAxisSelect" class="ctrl-select" title="Switch vertical dimension between move ply and best-fitting 3rd neural dimension">
+              <option value="ply" selected>Move Ply</option>
+              <option value="best3d">Best 3rd Dim</option>
+            </select>
+          </label>
+          <button id="trajResetDimsBtn" class="btn btn-sm" title="Reset to minimum total line length dimensions">Auto Min</button>
+          <button id="trajDenseBtn" class="btn btn-sm" title="Extract ply-by-ply full-game trajectories for this player">Load Full Games</button>
+          <label id="trajUseDenseWrap" class="ctrl-check hidden"><input id="trajUseDenseToggle" type="checkbox" /> Use Full Games</label>
+        </div>
+      </div>
+      <div id="trajStage" class="traj-stage mode5d-only hidden">
+        <div class="traj-3d-wrap">
+          <canvas id="traj3dCanvas"></canvas>
+          <div id="trajAxisBadge" class="traj-axis-badge">Optimal plane loading…</div>
+          <div id="trajTraceBar" class="traj-trace-bar hidden" aria-label="Game trajectory tracer">
+            <button id="trajTraceFirst" class="btn btn-sm" title="Start of game">|&lt;</button>
+            <button id="trajTracePrev" class="btn btn-sm" title="Previous move (Left Arrow)">&lt;</button>
+            <button id="trajTracePlay" class="btn btn-sm btn-primary" title="Play / Pause trace (Space)">▶ Play</button>
+            <button id="trajTraceNext" class="btn btn-sm" title="Next move (Right Arrow)">&gt;</button>
+            <button id="trajTraceLast" class="btn btn-sm" title="End of game">&gt;|</button>
+            <input id="trajTraceSlider" class="traj-trace-slider" type="range" min="0" max="0" value="0" aria-label="Game move position" />
+            <span id="trajTraceLabel" class="traj-trace-label">—</span>
+            <button id="trajTraceClose" class="btn btn-sm" title="Show all games">All Games</button>
+          </div>
+          <div id="trajTooltip" class="tooltip hidden"></div>
+        </div>
       </div>
     </section>
 
@@ -148,6 +212,7 @@
         </div>
 
         <div id="posMetrics" class="metrics-grid"></div>
+        <div id="posTags" class="pos-tags hidden"></div>
 
         <div class="neighbors-header">
           <span>Geodesic Neighbors</span>

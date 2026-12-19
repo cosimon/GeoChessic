@@ -7,6 +7,7 @@ import {
   HOTSPOT_TOP_K,
   KNN_K,
 } from "./config.js";
+import { computeTagEnrichment, tagAllPositions } from "./tags.js";
 
 function roundN(v, decimals) {
   const f = Math.pow(10, decimals);
@@ -709,10 +710,12 @@ export function computeHotspots(
     priorN = HOTSPOT_PRIOR_N,
     nmsOverlap = HOTSPOT_NMS_OVERLAP,
     topK = HOTSPOT_TOP_K,
+    tagData = null,
   } = {}
 ) {
   const hotspotScores = new Float32Array(n);
   if (n === 0) return { scores: hotspotScores, prototypes: [] };
+  const resolvedTagData = tagData || tagAllPositions(positions);
 
   const gameIds = positions.map((p) => p.game_id);
   const isDecided = positions.map((p) => Boolean(p.is_decided));
@@ -832,9 +835,13 @@ export function computeHotspots(
       .map(([name, count]) => ({ name, count }));
 
     const st = perNodeStats.get(idx);
+    const enrich = computeTagEnrichment(nbrs, resolvedTagData);
     prototypes.push({
       rank: prototypes.length + 1,
       prototype_idx: idx,
+      title: enrich.title,
+      title_tags: enrich.title_tags,
+      enriched_tags: enrich.enriched_tags,
       hotspot_score: roundN(st.score, 4),
       mean_residual: roundN(st.mean_residual, 4),
       n_eff: roundN(st.n_eff, 2),
@@ -853,9 +860,10 @@ export function computeHotspots(
 /**
  * HDBSCAN on precomputed geodesic distance matrix (MST -> Condensed Tree -> EOM).
  */
-export function computeHdbscanClusters(dGeodesic, n, positions) {
+export function computeHdbscanClusters(dGeodesic, n, positions, tagData = null) {
   const labels = new Int32Array(n).fill(-1);
   if (n < 8) return { labels, clusters: [] };
+  const resolvedTagData = tagData || tagAllPositions(positions);
 
   const minClusterSize = Math.max(6, Math.min(25, Math.floor(n / 35)));
   const minSamples = Math.min(4, Math.max(2, Math.floor(minClusterSize / 2)));
@@ -1114,8 +1122,12 @@ export function computeHdbscanClusters(dGeodesic, n, positions) {
       .map(([name, count]) => ({ name, count }));
 
     const len = members.length;
+    const enrich = computeTagEnrichment(members, resolvedTagData);
     clusters.push({
       cluster_id: cid,
+      title: enrich.title,
+      title_tags: enrich.title_tags,
+      enriched_tags: enrich.enriched_tags,
       size: len,
       n_games: distinctGames,
       medoid_idx: medoidIdx,
@@ -1148,7 +1160,16 @@ export function fitManifold(embeddings, positions, dim, k = KNN_K) {
   const isomap3d = computeIsomap(dGeodesic, n, 3);
   const umap2d = computeUmap(dGeodesic, n, 2, isomap2d, 42);
   const umap3d = computeUmap(dGeodesic, n, 3, isomap3d, 42);
-  const { labels: clusterLabels, clusters } = computeHdbscanClusters(dGeodesic, n, positions);
+  const tagData = tagAllPositions(positions);
+  for (let i = 0; i < n; i++) {
+    positions[i].domain_tags = tagData.positionTags[i];
+  }
+  const { labels: clusterLabels, clusters } = computeHdbscanClusters(
+    dGeodesic,
+    n,
+    positions,
+    tagData
+  );
 
   return {
     unitEmbeddings,
@@ -1164,6 +1185,7 @@ export function fitManifold(embeddings, positions, dim, k = KNN_K) {
     isomap3d,
     clusterLabels,
     clusters,
+    tagData,
   };
 }
 

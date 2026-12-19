@@ -2,6 +2,7 @@
 
 import { DATA_INDEX_URL, METRICS } from "./config.js";
 import { buildAdjacencyFromEdges } from "./manifold.js";
+import { annotateDatasetTags } from "./tags.js";
 
 const DB_NAME = "geochessic-spa-db";
 const DB_VERSION = 2;
@@ -243,6 +244,7 @@ export function mergeGamesById(existingGames = [], incomingGames = []) {
  * Hydrate a compact JSON dataset into ready-to-query in-memory structures.
  */
 export function hydrateDataset(raw, source = "prebaked") {
+  annotateDatasetTags(raw);
   const n = raw.positions.length;
   const embeddingDim = raw.summary.embedding_dim;
   const unitEmbeddings = decodeFloat16Base64(raw.unit_embeddings_f16_b64);
@@ -250,6 +252,12 @@ export function hydrateDataset(raw, source = "prebaked") {
   const bridgeEdgeSet = new Set(
     (raw.bridge_edges || []).map(([u, v]) => (u < v ? `${u},${v}` : `${v},${u}`))
   );
+  const clusterTitleMap = new Map();
+  const clusterById = new Map();
+  for (const c of raw.clusters || []) {
+    clusterTitleMap.set(c.cluster_id, c.title || `Cluster ${c.cluster_id}`);
+    clusterById.set(c.cluster_id, c);
+  }
 
   return {
     source,
@@ -260,6 +268,8 @@ export function hydrateDataset(raw, source = "prebaked") {
     hotspotScores: raw.hotspot_scores,
     hotspots: raw.hotspots,
     clusters: raw.clusters,
+    clusterTitleMap,
+    clusterById,
     edges: raw.edges,
     bridgeEdges: raw.bridge_edges || [],
     bridgeEdgeSet,
@@ -296,6 +306,8 @@ export function buildOverviewView(dataset, metric = "wdl_drop_3") {
       metric_value: p[metric],
       hotspot_score: hsScores[i],
       cluster_id: dataset.clusterLabels[i],
+      cluster_title: dataset.clusterTitleMap?.get(dataset.clusterLabels[i]) || null,
+      domain_tags: p.domain_tags || [],
       opening: p.opening_name,
       ply: p.ply,
       move_number: p.move_number,
@@ -496,6 +508,53 @@ export async function saveLocalGamesArchive(
   return { codec, compressedBytes: compressed.byteLength, rawBytes: rawBytesLength };
 }
 
+export async function loadLocalDenseArchive(username, platform = "lichess") {
+  try {
+    const db = await openDb();
+    const plat = normalizePlatform(platform);
+    const userKey = `dense:${normalizeDatasetKey(username, plat)}`;
+    const rec = await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_GAMES, "readonly");
+      const store = tx.objectStore(STORE_GAMES);
+      getRecordByKey(store, userKey).then(resolve, reject);
+    });
+    if (!rec) return null;
+    const payload = await decompressJson(rec.codec, rec.compressed);
+    return {
+      ...payload,
+      compressedBytes: rec.compressed?.byteLength || 0,
+      codec: rec.codec,
+      updatedAt: rec.updatedAt || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function saveLocalDenseArchive(username, platform = "lichess", densePayload) {
+  const db = await openDb();
+  const plat = normalizePlatform(platform);
+  const userKey = `dense:${normalizeDatasetKey(username, plat)}`;
+  const { codec, compressed, rawBytesLength } = await compressJson(densePayload);
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_GAMES, "readwrite");
+    const store = tx.objectStore(STORE_GAMES);
+    const req = store.put({
+      userKey,
+      username: username.trim(),
+      platform: plat,
+      codec,
+      compressed,
+      gameCount: densePayload?.summary?.games_extracted || 0,
+      modelName: densePayload?.summary?.model || null,
+      updatedAt: Math.floor(Date.now() / 1000),
+    });
+    req.onsuccess = () => resolve();
+    req.onerror = () => reject(req.error);
+  });
+  return { codec, compressedBytes: compressed.byteLength, rawBytes: rawBytesLength };
+}
+
 export async function listLocalDatasets() {
   try {
     const db = await openDb();
@@ -602,6 +661,7 @@ export async function deleteLocalDataset(username, platform = "lichess") {
       dsStore.delete(username);
     }
     gmStore.delete(datasetKey);
+    gmStore.delete(`dense:${datasetKey}`);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });

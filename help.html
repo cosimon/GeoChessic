@@ -25,7 +25,8 @@
       <a href="#pipeline">2. 5-Step Analysis Pipeline</a>
       <a href="#metrics">3. Metrics &amp; Colors</a>
       <a href="#controls">4. Exploring the Interface</a>
-      <a href="#privacy">5. Browser Execution &amp; Cache</a>
+      <a href="#space5d">5. 5D Game Trajectory Space</a>
+      <a href="#privacy">6. Browser Execution &amp; Cache</a>
     </nav>
 
     <main class="help-main">
@@ -113,11 +114,11 @@
           <div class="pipeline-step">
             <span class="step-num">5</span>
             <div class="step-body">
-              <h3>Projections, Clusters &amp; Shrinkage Hotspots</h3>
+              <h3>Projections, Clusters, Auto-Titling &amp; Shrinkage Hotspots</h3>
               <p>
-                Projects <code>d_G</code> into 2D and 3D using <strong>UMAP</strong> and <strong>Isomap</strong>, discovers dense structural groups with <strong>HDBSCAN</strong>,
-                and scores every position's cross-game neighborhood using Gaussian kernel weights and Bayesian shrinkage
-                <code>n_eff / (n_eff + 5)</code>. Non-maximum suppression (40% neighbor overlap cap) produces the top 15 distinct Weakness Hotspots.
+                Projects <code>d_G</code> into 2D and 3D using <strong>UMAP</strong> and <strong>Isomap</strong>, and discovers dense structural groups with <strong>HDBSCAN</strong> strictly in LCZero's neural embedding space.
+                Lightweight FEN domain tags (castling symmetry, open files, pawn structures, king safety, and material imbalances) are then tested for <strong>hypergeometric statistical enrichment</strong> against the player's baseline to auto-title each cluster and hotspot (e.g., <em>"Opposite-side castling + open d-file"</em>).
+                Every position's cross-game neighborhood is scored using Gaussian kernel weights and Bayesian shrinkage <code>n_eff / (n_eff + 5)</code>, with non-maximum suppression (40% neighbor overlap cap) surfacing the top 15 distinct Weakness Hotspots.
               </p>
             </div>
           </div>
@@ -216,8 +217,22 @@
         </ul>
       </section>
 
+      <section id="space5d" class="help-section">
+        <h2>5. 5D Game Trajectory Space</h2>
+        <p>
+          Switch the top toggle to <strong>Gamespace Explorer</strong> to view individual games as 3D trajectories climbing vertically through move number while navigating 4 neural dimensions at once.
+        </p>
+        <ul>
+          <li><strong>Axes:</strong> The vertical axis (<span class="dot-strong">Y</span>) is the move number (bottom to top). The lateral plane (<strong>X, Z</strong>) shows any two of LCZero's 192 internal trunk dimensions.</li>
+          <li><strong>Minimum Total Line Length Criterion:</strong> GeoChessic exhaustively evaluates all <code>C(192, 2) = 18,336</code> dimension pairs and sums the length of every consecutive game segment <code>Σ √(Δd₁² + Δd₂²)</code>. Under default <strong>z-score standardization</strong> (excluding constant/dead neurons), the pair with the smallest total length maximizes temporal smoothness along games while retaining full variance across games. You can switch to <strong>Raw Scale</strong> to inspect unstandardized hypersphere distances.</li>
+          <li><strong>4D &amp; 5D Mouse Navigator:</strong> The 2D graph beside the 3D space plots the next best decorrelated dimension pair <code>(d4, d5)</code>. Moving your mouse inside it sets a live <code>(v4, v5)</code> focus lens that smoothly modulates the 3D scene via a Gaussian cross-section (or strict <strong>Hard Slice</strong>). Scroll on the 2D graph to adjust slice radius <code>σ</code>, click to <strong>Pin</strong> your position so you can orbit/inspect in 3D, and right-click or press <kbd>Esc</kbd> to unpin.</li>
+          <li><strong>Ranked Planes &amp; Games:</strong> Use the left panel to jump directly to any top (or worst) ranked dimension pair, assign it to either <code>(X, Z)</code> or <code>(4D, 5D)</code>, or isolate individual games.</li>
+          <li><strong>Optional Full-Game Curves:</strong> Locally synced players can click <strong>Full-Game Curves</strong> to replay archived games from move 1 to game end (every 2 plies) using WebGPU/WASM and cache continuous trajectories in IndexedDB.</li>
+        </ul>
+      </section>
+
       <section id="privacy" class="help-section">
-        <h2>5. Browser Execution, Caching &amp; Performance</h2>
+        <h2>6. Browser Execution, Caching &amp; Performance</h2>
         <div class="callout">
           <strong>Zero Backend &amp; Local Persistence:</strong> All neural network inference, manifold math, and dataset storage happen strictly inside your browser. Nothing is uploaded to any third-party server.
         </div>

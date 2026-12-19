@@ -271,7 +271,9 @@ export async function analyzePlayerInBrowser({
   for (const metric of METRICS) {
     const vals = new Float64Array(nPos);
     for (let i = 0; i < nPos; i++) vals[i] = positions[i][metric];
-    const { scores, prototypes } = computeHotspots(manifold.dGeodesic, nPos, positions, vals);
+    const { scores, prototypes } = computeHotspots(manifold.dGeodesic, nPos, positions, vals, {
+      tagData: manifold.tagData,
+    });
     hotspotScores[metric] = scores;
     hotspotsByMetric[metric] = prototypes;
   }
