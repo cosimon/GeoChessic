@@ -492,9 +492,90 @@ body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 310px);
   gap: 1px;
   background: var(--border);
+}
+
+.traj-nav-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: #0d121b;
+}
+
+.traj-nav-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel-alt);
+}
+
+.traj-nav-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: 0.2px;
+}
+
+.traj-nav-badge {
+  font-size: 10px;
+  color: var(--muted);
+  background: rgba(139, 155, 180, 0.14);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 6px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.traj-nav-badge.live {
+  color: #5eead4;
+  border-color: rgba(46, 196, 182, 0.45);
+  background: rgba(46, 196, 182, 0.12);
+}
+
+.traj-nav-badge.pinned {
+  color: #fdba74;
+  border-color: rgba(244, 162, 97, 0.55);
+  background: rgba(244, 162, 97, 0.14);
+}
+
+.traj-nav-canvas-box {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 6px;
+}
+
+#trajNavCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: radial-gradient(circle at center, #121926 0%, #0b0f16 100%);
+}
+
+.traj-nav-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-alt);
+}
+
+.traj-nav-hint {
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.25;
 }
 
 .traj-3d-wrap {
@@ -531,6 +612,43 @@ body {
 
 .traj-axis-badge strong {
   color: var(--text);
+}
+
+.traj-loading-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: rgba(11, 15, 22, 0.52);
+  backdrop-filter: blur(2px);
+  z-index: 15;
+  pointer-events: none;
+}
+
+.traj-spinner {
+  width: 38px;
+  height: 38px;
+  border: 3px solid rgba(139, 155, 180, 0.28);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: traj-spin 0.75s linear infinite;
+}
+
+.traj-loading-text {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  letter-spacing: 0.2px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+@keyframes traj-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .traj-trace-bar {

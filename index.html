@@ -16,7 +16,7 @@
 
     <div class="mode-switch" role="tablist" aria-label="Workspace mode">
       <button id="modeManifoldBtn" class="mode-btn active" role="tab" aria-selected="true">Manifold Explorer</button>
-      <button id="mode5dBtn" class="mode-btn" role="tab" aria-selected="false">Gamespace Explorer</button>
+      <button id="mode5dBtn" class="mode-btn" role="tab" aria-selected="false">5D Game Explorer</button>
     </div>
 
     <div class="controls-group">
@@ -149,6 +149,13 @@
               <option value="best3d">Best 3rd Dim</option>
             </select>
           </label>
+          <label class="ctrl-label">4D
+            <select id="trajD4Select" class="ctrl-select"></select>
+          </label>
+          <label class="ctrl-label">5D
+            <select id="trajD5Select" class="ctrl-select"></select>
+          </label>
+          <label class="ctrl-check" title="Strictly hide positions outside slice radius σ instead of Gaussian fade"><input id="trajHardSliceToggle" type="checkbox" /> Hard Slice</label>
           <button id="trajResetDimsBtn" class="btn btn-sm" title="Reset to minimum total line length dimensions">Auto Min</button>
           <button id="trajDenseBtn" class="btn btn-sm" title="Extract ply-by-ply full-game trajectories for this player">Load Full Games</button>
           <label id="trajUseDenseWrap" class="ctrl-check hidden"><input id="trajUseDenseToggle" type="checkbox" /> Use Full Games</label>
@@ -158,6 +165,10 @@
         <div class="traj-3d-wrap">
           <canvas id="traj3dCanvas"></canvas>
           <div id="trajAxisBadge" class="traj-axis-badge">Optimal plane loading…</div>
+          <div id="trajLoadingOverlay" class="traj-loading-overlay hidden" role="status" aria-live="polite" aria-label="Updating graph">
+            <div class="traj-spinner"></div>
+            <span id="trajLoadingText" class="traj-loading-text">Updating graph…</span>
+          </div>
           <div id="trajTraceBar" class="traj-trace-bar hidden" aria-label="Game trajectory tracer">
             <button id="trajTraceFirst" class="btn btn-sm" title="Start of game">|&lt;</button>
             <button id="trajTracePrev" class="btn btn-sm" title="Previous move (Left Arrow)">&lt;</button>
@@ -169,6 +180,19 @@
             <button id="trajTraceClose" class="btn btn-sm" title="Show all games">All Games</button>
           </div>
           <div id="trajTooltip" class="tooltip hidden"></div>
+        </div>
+        <div class="traj-nav-wrap">
+          <div class="traj-nav-header">
+            <span class="traj-nav-title">4D / 5D Navigator</span>
+            <span id="trajNavBadge" class="traj-nav-badge">Hover to slice</span>
+          </div>
+          <div class="traj-nav-canvas-box">
+            <canvas id="trajNavCanvas"></canvas>
+          </div>
+          <div class="traj-nav-footer">
+            <span id="trajNavHint" class="traj-nav-hint">Move: lens · Scroll: σ · Click: pin · Right-click/Esc: unpin</span>
+            <button id="trajNavResetBtn" class="btn btn-sm" title="Clear active 4D/5D lens">Unpin</button>
+          </div>
         </div>
       </div>
     </section>

@@ -1,5 +1,6 @@
-// Interactive 3D Game Trajectory Space controller:
+// Interactive 5D Game Trajectory Space controller:
 // - 3D canvas: vertical Y = move ply or best-fitting 3rd NN dim, lateral (X, Z) = chosen NN dimension pair (d1, d2)
+// - 2D navigator canvas: secondary NN dimension pair (d4, d5) with live Gaussian / Hard Slice lens
 
 import { analyzeTrajectorySpace, computePairStats, findBestThirdDim } from "./trajectory_space.js";
 
@@ -53,8 +54,16 @@ export function createTrajectoryView(opts) {
     decorrelate: true,
     d1: 0,
     d2: 1,
+    d4: 2,
+    d5: 3,
     yMode: "ply", // "ply" | "best3d"
     bestD3Info: null,
+    navActive: false,
+    navPinned: false,
+    navV4: 0,
+    navV5: 0,
+    navSigma: 0.48,
+    navHardSlice: false,
     colorMode: "metric", // "metric" | "outcome" | "game"
     focusedGameId: null,
     traceStep: 0,
@@ -72,9 +81,56 @@ export function createTrajectoryView(opts) {
     rafId: null,
     posToGameIdx: new Int32Array(0),
     planeStats12: null,
+    planeStats45: null,
     spaceCache: new Map(),
     pendingDims: null,
+    loadingSeq: 0,
+    loadingHideTimer: null,
   };
+
+  function showLoading(label = "Updating graph…") {
+    if (state.loadingHideTimer !== null) {
+      clearTimeout(state.loadingHideTimer);
+      state.loadingHideTimer = null;
+    }
+    if (els.loadingText) els.loadingText.textContent = label;
+    els.loadingOverlay?.classList.remove("hidden");
+  }
+
+  function hideLoading(seq) {
+    if (seq !== state.loadingSeq) return;
+    els.loadingOverlay?.classList.add("hidden");
+  }
+
+  function runWithLoading(label, work, minVisibleMs = 180) {
+    const seq = ++state.loadingSeq;
+    if (!state.active) {
+      work();
+      return;
+    }
+    showLoading(label);
+    const startedAt = performance.now();
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (seq !== state.loadingSeq) return;
+        try {
+          work();
+        } finally {
+          if (seq === state.loadingSeq) {
+            const remaining = Math.max(0, minVisibleMs - (performance.now() - startedAt));
+            if (remaining > 0) {
+              state.loadingHideTimer = setTimeout(() => {
+                state.loadingHideTimer = null;
+                hideLoading(seq);
+              }, remaining);
+            } else {
+              hideLoading(seq);
+            }
+          }
+        }
+      });
+    });
+  }
 
   function getActiveDataset() {
     return state.useDense && state.denseDataset ? state.denseDataset : state.baseDataset;
@@ -119,7 +175,7 @@ export function createTrajectoryView(opts) {
     state.posToGameIdx = p2g;
 
     if (state.pendingDims) {
-      const [pd1, pd2] = state.pendingDims;
+      const [pd1, pd2, pd4, pd5] = state.pendingDims;
       state.pendingDims = null;
       if (isValidDim(pd1) && isValidDim(pd2)) {
         state.d1 = pd1;
@@ -128,10 +184,30 @@ export function createTrajectoryView(opts) {
         state.d1 = sp.bestD1;
         state.d2 = sp.bestD2;
       }
-    } else if (!keepUserDims || !isValidDim(state.d1) || !isValidDim(state.d2)) {
+      if (isValidDim(pd4) && isValidDim(pd5)) {
+        state.d4 = pd4;
+        state.d5 = pd5;
+      } else {
+        state.d4 = sp.bestD4;
+        state.d5 = sp.bestD5;
+      }
+    } else if (
+      !keepUserDims ||
+      !isValidDim(state.d1) ||
+      !isValidDim(state.d2) ||
+      !isValidDim(state.d4) ||
+      !isValidDim(state.d5)
+    ) {
       state.d1 = sp.bestD1;
       state.d2 = sp.bestD2;
+      state.d4 = sp.bestD4;
+      state.d5 = sp.bestD5;
     }
+
+    state.navPinned = false;
+    state.navActive = false;
+    state.navV4 = 0;
+    state.navV5 = 0;
 
     updatePairStats();
     populateDimSelects();
@@ -152,10 +228,12 @@ export function createTrajectoryView(opts) {
   function updatePairStats() {
     if (!state.space || !state.space.hasTrajectories) {
       state.planeStats12 = null;
+      state.planeStats45 = null;
       state.bestD3Info = null;
       return;
     }
     state.planeStats12 = computePairStats(state.space, state.d1, state.d2);
+    state.planeStats45 = computePairStats(state.space, state.d4, state.d5);
     state.bestD3Info = findBestThirdDim(state.space, state.d1, state.d2);
   }
 
@@ -167,7 +245,7 @@ export function createTrajectoryView(opts) {
 
   function populateDimSelects() {
     const sp = state.space;
-    const selects = [els.d1Select, els.d2Select];
+    const selects = [els.d1Select, els.d2Select, els.d4Select, els.d5Select];
     if (!sp || !sp.hasTrajectories) {
       for (const sel of selects) {
         if (sel) sel.innerHTML = `<option value="">—</option>`;
@@ -184,6 +262,8 @@ export function createTrajectoryView(opts) {
     }
     if (els.d1Select) els.d1Select.value = String(state.d1);
     if (els.d2Select) els.d2Select.value = String(state.d2);
+    if (els.d4Select) els.d4Select.value = String(state.d4);
+    if (els.d5Select) els.d5Select.value = String(state.d5);
   }
 
   function syncDenseControls() {
@@ -383,9 +463,60 @@ export function createTrajectoryView(opts) {
       state.yMode === "best3d" && state.bestD3Info
         ? `Y: <strong>#${state.bestD3Info.d3}</strong> (3D L=${state.bestD3Info.totalLength3d.toFixed(1)})`
         : `Y: <strong>Move Ply</strong>`;
+    const lensStr = state.navActive
+      ? ` · 4D/5D lens ${state.navPinned ? "PIN" : "LIVE"} (σ=${state.navSigma.toFixed(2)})`
+      : ` · 4D/5D: <strong>#${state.d4} × #${state.d5}</strong>`;
     els.axisBadge.innerHTML =
       `${esc(curveStr)}Plane: <strong>#${state.d1} × #${state.d2}</strong> (${esc(lenStr)}, ${esc(rankStr)}, ${scaleStr}) · ` +
-      `${yStr}`;
+      `${yStr}${lensStr}`;
+  }
+
+  function updateNavBadge() {
+    if (!els.navBadge) return;
+    if (!state.space?.hasTrajectories) {
+      els.navBadge.textContent = "No data";
+      els.navBadge.className = "traj-nav-badge";
+      return;
+    }
+    if (state.navPinned) {
+      els.navBadge.textContent = `Pinned · σ=${state.navSigma.toFixed(2)}`;
+      els.navBadge.className = "traj-nav-badge pinned";
+    } else if (state.navActive) {
+      els.navBadge.textContent = `Live · σ=${state.navSigma.toFixed(2)}`;
+      els.navBadge.className = "traj-nav-badge live";
+    } else {
+      els.navBadge.textContent = `Hover · σ=${state.navSigma.toFixed(2)}`;
+      els.navBadge.className = "traj-nav-badge";
+    }
+    if (els.navResetBtn) {
+      els.navResetBtn.disabled = !state.navActive && !state.navPinned;
+    }
+  }
+
+  function computeSliceWeights(sp) {
+    const n = sp.n;
+    const weights = new Float32Array(n);
+    if (!state.navActive) {
+      weights.fill(1);
+      return weights;
+    }
+    const { coordsMatrix, dim } = sp;
+    const scale4 = quantileAbs(coordsMatrix, n, dim, state.d4, 0.98);
+    const scale5 = quantileAbs(coordsMatrix, n, dim, state.d5, 0.98);
+    const invSigma = 1 / Math.max(0.05, state.navSigma);
+    for (let i = 0; i < n; i++) {
+      const off = i * dim;
+      const n4 = Math.max(-1.35, Math.min(1.35, coordsMatrix[off + state.d4] / scale4));
+      const n5 = Math.max(-1.35, Math.min(1.35, coordsMatrix[off + state.d5] / scale5));
+      const dist = Math.hypot(n4 - state.navV4, n5 - state.navV5);
+      if (state.navHardSlice) {
+        weights[i] = dist <= state.navSigma ? 1 : 0;
+      } else {
+        const z = dist * invSigma;
+        weights[i] = Math.exp(-0.5 * z * z);
+      }
+    }
+    return weights;
   }
 
   function draw3D() {
@@ -564,6 +695,7 @@ export function createTrajectoryView(opts) {
       state.selectedIdx !== null && state.selectedIdx < n ? state.posToGameIdx[state.selectedIdx] : -1;
     const hovGameIdx =
       state.hoverIdx !== null && state.hoverIdx < n ? state.posToGameIdx[state.hoverIdx] : -1;
+    const sliceWeights = computeSliceWeights(sp);
 
     // Depth-sort game segments back-to-front
     const segOrder = new Int32Array(segCount);
@@ -603,6 +735,13 @@ export function createTrajectoryView(opts) {
       } else {
         alpha = state.useDense ? 0.42 : 0.52;
         lw = state.useDense ? 1.35 : 1.5;
+      }
+
+      if (state.navActive && !isSelGame && !isHovGame) {
+        const segW = Math.min(sliceWeights[u], sliceWeights[v]);
+        const minAlpha = state.navHardSlice ? 0.025 : 0.04;
+        alpha = Math.max(minAlpha, alpha * segW);
+        if (segW > 0.65 && !isFocused) lw += 0.5;
       }
 
       ctx.globalAlpha = alpha;
@@ -662,6 +801,13 @@ export function createTrajectoryView(opts) {
         rBase = state.useDense ? 2.1 : 3.2;
       }
 
+      if (state.navActive && !isSel && !isHov && !isStart && !isEnd) {
+        const nw = sliceWeights[i];
+        const minAlpha = state.navHardSlice ? 0.03 : 0.05;
+        alpha = Math.max(minAlpha, alpha * nw);
+        rBase *= state.navHardSlice ? (nw > 0 ? 1.15 : 0.7) : (0.65 + 0.55 * nw);
+      }
+
       const r = rBase * Math.max(0.65, Math.min(1.4, persp[i]));
       ctx.globalAlpha = alpha;
       ctx.fillStyle = colorForPosition(ds.positions[i], gIdx);
@@ -687,10 +833,187 @@ export function createTrajectoryView(opts) {
     ctx.globalAlpha = 1;
   }
 
+  function getNavLayout(w, h) {
+    const pad = 28;
+    const plotSize = Math.max(40, Math.min(w - pad * 2, h - pad * 2));
+    const left = (w - plotSize) / 2;
+    const top = (h - plotSize) / 2;
+    return { left, top, size: plotSize, cx: left + plotSize / 2, cy: top + plotSize / 2 };
+  }
+
+  function navNormToCanvas(nv, layout) {
+    const range = 1.25;
+    return {
+      x: layout.cx + (nv.v4 / range) * (layout.size / 2),
+      y: layout.cy - (nv.v5 / range) * (layout.size / 2),
+    };
+  }
+
+  function navCanvasToNorm(clientX, clientY) {
+    if (!els.navCanvas) return null;
+    const rect = els.navCanvas.getBoundingClientRect();
+    const layout = getNavLayout(rect.width, rect.height);
+    const range = 1.25;
+    const v4 = ((clientX - rect.left - layout.cx) / (layout.size / 2)) * range;
+    const v5 = -((clientY - rect.top - layout.cy) / (layout.size / 2)) * range;
+    return {
+      v4: Math.max(-1.25, Math.min(1.25, v4)),
+      v5: Math.max(-1.25, Math.min(1.25, v5)),
+    };
+  }
+
+  function drawNavigator() {
+    const sized = sizeCanvas(els.navCanvas);
+    if (!sized) return;
+    const { ctx, w, h } = sized;
+    const sp = state.space;
+    const ds = getActiveDataset();
+
+    if (!sp || !sp.hasTrajectories || !ds) {
+      ctx.fillStyle = "rgba(139, 155, 180, 0.7)";
+      ctx.font = "11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Need multi-position games", w / 2, h / 2);
+      ctx.textAlign = "left";
+      return;
+    }
+
+    const layout = getNavLayout(w, h);
+    const { coordsMatrix, dim, n, segFrom, segTo, segGameIdx, segCount } = sp;
+    const scale4 = quantileAbs(coordsMatrix, n, dim, state.d4, 0.98);
+    const scale5 = quantileAbs(coordsMatrix, n, dim, state.d5, 0.98);
+
+    // Subtle plot box and crosshair axes
+    ctx.fillStyle = "rgba(15, 22, 34, 0.65)";
+    ctx.fillRect(layout.left, layout.top, layout.size, layout.size);
+    ctx.strokeStyle = "rgba(139, 155, 180, 0.16)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(layout.left, layout.top, layout.size, layout.size);
+
+    ctx.beginPath();
+    ctx.moveTo(layout.cx, layout.top);
+    ctx.lineTo(layout.cx, layout.top + layout.size);
+    ctx.moveTo(layout.left, layout.cy);
+    ctx.lineTo(layout.left + layout.size, layout.cy);
+    ctx.stroke();
+
+    // Axis labels
+    ctx.font = "10px sans-serif";
+    ctx.fillStyle = "#fdba74";
+    ctx.textAlign = "center";
+    ctx.fillText(`4D: Dim #${state.d4}`, layout.cx, layout.top + layout.size + 15);
+    ctx.save();
+    ctx.translate(layout.left - 12, layout.cy);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillStyle = "#c4b5fd";
+    ctx.fillText(`5D: Dim #${state.d5}`, 0, 0);
+    ctx.restore();
+    ctx.textAlign = "left";
+
+    // Project points into navigator coords
+    const px = new Float32Array(n);
+    const py = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const off = i * dim;
+      const n4 = Math.max(-1.25, Math.min(1.25, coordsMatrix[off + state.d4] / scale4));
+      const n5 = Math.max(-1.25, Math.min(1.25, coordsMatrix[off + state.d5] / scale5));
+      const pt = navNormToCanvas({ v4: n4, v5: n5 }, layout);
+      px[i] = pt.x;
+      py[i] = pt.y;
+    }
+
+    const sliceWeights = computeSliceWeights(sp);
+    const activeGame = getFocusedGame();
+    const activeGameIdx = activeGame ? activeGame.gameIdx : -1;
+
+    // Faint game segments
+    ctx.lineWidth = 0.9;
+    for (let s = 0; s < segCount; s++) {
+      const u = segFrom[s];
+      const v = segTo[s];
+      const gIdx = segGameIdx[s];
+      const isFocused = activeGameIdx >= 0 && gIdx === activeGameIdx;
+      const wSeg = state.navActive ? Math.min(sliceWeights[u], sliceWeights[v]) : 1;
+      ctx.globalAlpha = isFocused ? 0.65 : state.navActive ? Math.max(0.03, 0.22 * wSeg) : 0.16;
+      ctx.strokeStyle = colorForPosition(ds.positions[v], gIdx);
+      ctx.beginPath();
+      ctx.moveTo(px[u], py[u]);
+      ctx.lineTo(px[v], py[v]);
+      ctx.stroke();
+    }
+
+    // Nodes
+    for (let i = 0; i < n; i++) {
+      const gIdx = state.posToGameIdx[i];
+      if (gIdx < 0) continue;
+      const isSel = i === state.selectedIdx;
+      const isHov = i === state.hoverIdx;
+      const isFocused = activeGameIdx >= 0 && gIdx === activeGameIdx;
+      const wNode = state.navActive ? sliceWeights[i] : 1;
+      let alpha = isSel || isHov ? 1 : isFocused ? 0.92 : state.useDense ? 0.55 : 0.78;
+      if (state.navActive && !isSel && !isHov) {
+        alpha = Math.max(state.navHardSlice ? 0.08 : 0.12, alpha * wNode);
+      }
+      const r = isSel ? 4.8 : isHov ? 4.2 : state.useDense ? 1.8 : 2.5;
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = colorForPosition(ds.positions[i], gIdx);
+      ctx.beginPath();
+      ctx.arc(px[i], py[i], r, 0, Math.PI * 2);
+      ctx.fill();
+      if (isSel || isHov) {
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = isSel ? "#ffffff" : "#60a5fa";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+
+    // Active lens overlay
+    if (state.navActive) {
+      const center = navNormToCanvas({ v4: state.navV4, v5: state.navV5 }, layout);
+      const rPx = (state.navSigma / 1.25) * (layout.size / 2);
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(layout.left, layout.top, layout.size, layout.size);
+      ctx.clip();
+
+      if (!state.navHardSlice) {
+        ctx.strokeStyle = state.navPinned ? "rgba(244, 162, 97, 0.35)" : "rgba(46, 196, 182, 0.32)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.arc(center.x, center.y, rPx * 2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      ctx.strokeStyle = state.navPinned ? "#f4a261" : "#2ec4b6";
+      ctx.lineWidth = 1.7;
+      ctx.fillStyle = state.navPinned ? "rgba(244, 162, 97, 0.08)" : "rgba(46, 196, 182, 0.08)";
+      ctx.beginPath();
+      ctx.arc(center.x, center.y, rPx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Crosshair at focus center
+      ctx.beginPath();
+      ctx.moveTo(center.x - 6, center.y);
+      ctx.lineTo(center.x + 6, center.y);
+      ctx.moveTo(center.x, center.y - 6);
+      ctx.lineTo(center.x, center.y + 6);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   function redrawNow() {
     if (!state.active) return;
     updateAxisBadge();
+    updateNavBadge();
     draw3D();
+    drawNavigator();
   }
 
   function renderSidebars() {
@@ -728,9 +1051,11 @@ export function createTrajectoryView(opts) {
     for (const pl of list) {
       const isPlane =
         (state.d1 === pl.d1 && state.d2 === pl.d2) || (state.d1 === pl.d2 && state.d2 === pl.d1);
+      const isNav =
+        (state.d4 === pl.d1 && state.d5 === pl.d2) || (state.d4 === pl.d2 && state.d5 === pl.d1);
 
       const card = document.createElement("div");
-      card.className = "plane-card" + (isPlane ? " active" : "");
+      card.className = "plane-card" + (isPlane ? " active" : isNav ? " active-45" : "");
       card.innerHTML = `
         <div class="card-top">
           <span class="card-title">#${pl.rank} · Dim ${pl.d1} × Dim ${pl.d2}</span>
@@ -739,13 +1064,19 @@ export function createTrajectoryView(opts) {
         <div class="card-meta">${pl.avgStep2d.toFixed(3)} / seg · 3D L ${pl.totalLength3d.toFixed(1)}</div>
         <div class="card-meta" title="${esc(pl.hint1)} / ${esc(pl.hint2)}">${esc(pl.hint1)} · ${esc(pl.hint2)}</div>
         <div class="plane-actions">
-          <button class="btn btn-sm set-plane-btn${isPlane ? " active" : ""}">Set Plane (X,Z)</button>
+          <button class="btn btn-sm set-plane-btn${isPlane ? " active" : ""}">Set (X,Z)</button>
+          <button class="btn btn-sm set-nav-btn${isNav ? " active" : ""}">Set (4D,5D)</button>
         </div>
       `;
       card.querySelector(".set-plane-btn")?.addEventListener("click", () => {
         state.d1 = pl.d1;
         state.d2 = pl.d2;
         syncAfterDimChange();
+      });
+      card.querySelector(".set-nav-btn")?.addEventListener("click", () => {
+        state.d4 = pl.d1;
+        state.d5 = pl.d2;
+        syncAfterDimChange("Updating 4D/5D navigator…");
       });
       pane.appendChild(card);
     }
@@ -829,13 +1160,21 @@ export function createTrajectoryView(opts) {
     }
   }
 
-  function syncAfterDimChange() {
+  function getDims() {
+    return [state.d1, state.d2, state.d4, state.d5];
+  }
+
+  function syncAfterDimChange(label = "Updating graph…") {
     if (els.d1Select) els.d1Select.value = String(state.d1);
     if (els.d2Select) els.d2Select.value = String(state.d2);
-    updatePairStats();
-    renderPlanesList();
-    onParamsChange?.(getDims());
-    scheduleRedraw();
+    if (els.d4Select) els.d4Select.value = String(state.d4);
+    if (els.d5Select) els.d5Select.value = String(state.d5);
+    runWithLoading(label, () => {
+      updatePairStats();
+      renderPlanesList();
+      onParamsChange?.(getDims());
+      redrawNow();
+    });
   }
 
   function findPoint3DAt(clientX, clientY) {
@@ -955,14 +1294,90 @@ export function createTrajectoryView(opts) {
     { passive: false }
   );
 
+  // Event bindings: 4D / 5D Navigator canvas
+  els.navCanvas?.addEventListener("mousemove", (e) => {
+    if (!state.active || !state.space?.hasTrajectories || state.navPinned) return;
+    const nv = navCanvasToNorm(e.clientX, e.clientY);
+    if (!nv) return;
+    state.navV4 = nv.v4;
+    state.navV5 = nv.v5;
+    state.navActive = true;
+    scheduleRedraw();
+  });
+
+  els.navCanvas?.addEventListener("mouseleave", () => {
+    if (state.navPinned) return;
+    if (state.navActive) {
+      state.navActive = false;
+      scheduleRedraw();
+    }
+  });
+
+  els.navCanvas?.addEventListener("click", (e) => {
+    if (!state.active || !state.space?.hasTrajectories) return;
+    if (state.navPinned) {
+      state.navPinned = false;
+      const nv = navCanvasToNorm(e.clientX, e.clientY);
+      if (nv) {
+        state.navV4 = nv.v4;
+        state.navV5 = nv.v5;
+        state.navActive = true;
+      }
+    } else {
+      const nv = navCanvasToNorm(e.clientX, e.clientY);
+      if (nv) {
+        state.navV4 = nv.v4;
+        state.navV5 = nv.v5;
+      }
+      state.navActive = true;
+      state.navPinned = true;
+    }
+    scheduleRedraw();
+  });
+
+  els.navCanvas?.addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    state.navPinned = false;
+    state.navActive = false;
+    scheduleRedraw();
+  });
+
+  els.navCanvas?.addEventListener(
+    "wheel",
+    (e) => {
+      e.preventDefault();
+      const factor = e.deltaY < 0 ? 1 / 1.12 : 1.12;
+      state.navSigma = Math.max(0.08, Math.min(2.0, state.navSigma * factor));
+      scheduleRedraw();
+    },
+    { passive: false }
+  );
+
+  els.navResetBtn?.addEventListener("click", () => {
+    state.navPinned = false;
+    state.navActive = false;
+    scheduleRedraw();
+  });
+
+  els.hardSliceToggle?.addEventListener("change", () => {
+    state.navHardSlice = Boolean(els.hardSliceToggle.checked);
+    scheduleRedraw();
+  });
+
   // Dimension dropdowns & toolbar controls
   els.d1Select?.addEventListener("change", () => { state.d1 = Number(els.d1Select.value); syncAfterDimChange(); });
   els.d2Select?.addEventListener("change", () => { state.d2 = Number(els.d2Select.value); syncAfterDimChange(); });
+  els.d4Select?.addEventListener("change", () => { state.d4 = Number(els.d4Select.value); syncAfterDimChange("Updating 4D/5D navigator…"); });
+  els.d5Select?.addEventListener("change", () => { state.d5 = Number(els.d5Select.value); syncAfterDimChange("Updating 4D/5D navigator…"); });
 
   els.resetDimsBtn?.addEventListener("click", () => {
     if (!state.space?.hasTrajectories) return;
     state.d1 = state.space.bestD1;
     state.d2 = state.space.bestD2;
+    state.d4 = state.space.bestD4;
+    state.d5 = state.space.bestD5;
+    state.navPinned = false;
+    state.navActive = false;
     syncAfterDimChange();
   });
 
@@ -973,13 +1388,17 @@ export function createTrajectoryView(opts) {
 
   els.normSelect?.addEventListener("change", () => {
     state.standardized = els.normSelect.value !== "raw";
-    recomputeSpace(true);
+    runWithLoading("Updating scale…", () => {
+      recomputeSpace(true);
+    });
   });
 
   els.yAxisSelect?.addEventListener("change", () => {
     state.yMode = els.yAxisSelect.value === "best3d" ? "best3d" : "ply";
-    onParamsChange?.(getDims());
-    scheduleRedraw();
+    runWithLoading("Updating Y axis…", () => {
+      onParamsChange?.(getDims());
+      redrawNow();
+    });
   });
 
   els.denseBtn?.addEventListener("click", () => {
@@ -1013,9 +1432,16 @@ export function createTrajectoryView(opts) {
   els.traceCloseBtn?.addEventListener("click", () => focusGame(null));
 
   window.addEventListener("keydown", (e) => {
-    if (!state.active || !getFocusedGame()) return;
+    if (!state.active) return;
     const tag = e.target?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (e.key === "Escape" && (state.navPinned || state.navActive)) {
+      state.navPinned = false;
+      state.navActive = false;
+      scheduleRedraw();
+      return;
+    }
+    if (!getFocusedGame()) return;
     if (e.key === "ArrowLeft") {
       e.preventDefault();
       stopTracePlayback();
@@ -1063,18 +1489,18 @@ export function createTrajectoryView(opts) {
       updateTraceBar();
       recomputeSpace(false);
     },
-    setDims(d1, d2) {
+    setDims(d1, d2, d4, d5) {
       if (state.space?.hasTrajectories) {
         if (isValidDim(d1)) state.d1 = d1;
         if (isValidDim(d2)) state.d2 = d2;
+        if (isValidDim(d4)) state.d4 = d4;
+        if (isValidDim(d5)) state.d5 = d5;
         syncAfterDimChange();
       } else {
-        state.pendingDims = [d1, d2];
+        state.pendingDims = [d1, d2, d4, d5];
       }
     },
-    getDims() {
-      return [state.d1, state.d2];
-    },
+    getDims,
     getYMode() {
       return state.yMode;
     },
@@ -1106,6 +1532,12 @@ export function createTrajectoryView(opts) {
         requestAnimationFrame(() => redrawNow());
       } else {
         stopTracePlayback();
+        state.loadingSeq++;
+        if (state.loadingHideTimer !== null) {
+          clearTimeout(state.loadingHideTimer);
+          state.loadingHideTimer = null;
+        }
+        els.loadingOverlay?.classList.add("hidden");
         if (els.tooltip) els.tooltip.classList.add("hidden");
       }
     },

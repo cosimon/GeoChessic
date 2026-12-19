@@ -124,11 +124,20 @@ const els = {
   trajTraceLabel: document.getElementById("trajTraceLabel"),
   trajTraceClose: document.getElementById("trajTraceClose"),
   traj3dCanvas: document.getElementById("traj3dCanvas"),
+  trajNavCanvas: document.getElementById("trajNavCanvas"),
+  trajNavBadge: document.getElementById("trajNavBadge"),
+  trajNavHint: document.getElementById("trajNavHint"),
+  trajNavResetBtn: document.getElementById("trajNavResetBtn"),
   trajAxisBadge: document.getElementById("trajAxisBadge"),
+  trajLoadingOverlay: document.getElementById("trajLoadingOverlay"),
+  trajLoadingText: document.getElementById("trajLoadingText"),
   trajTooltip: document.getElementById("trajTooltip"),
   trajResetDimsBtn: document.getElementById("trajResetDimsBtn"),
   trajD1Select: document.getElementById("trajD1Select"),
   trajD2Select: document.getElementById("trajD2Select"),
+  trajD4Select: document.getElementById("trajD4Select"),
+  trajD5Select: document.getElementById("trajD5Select"),
+  trajHardSliceToggle: document.getElementById("trajHardSliceToggle"),
 };
 
 function esc(str) {
@@ -294,7 +303,7 @@ function syncUrlHash() {
     params.set("mode", "5d");
     const dims = trajView?.getDims?.();
     if (dims && dims.length >= 2) {
-      params.set("dims", dims.slice(0, 2).join(","));
+      params.set("dims", dims.slice(0, 4).join(","));
     }
     if (trajView?.getYMode?.() === "best3d") {
       params.set("y", "best3d");
@@ -1367,12 +1376,21 @@ async function triggerDenseExtract() {
 const trajView = createTrajectoryView({
   els: {
     canvas3d: els.traj3dCanvas,
+    navCanvas: els.trajNavCanvas,
+    navBadge: els.trajNavBadge,
+    navHint: els.trajNavHint,
+    navResetBtn: els.trajNavResetBtn,
     tooltip: els.trajTooltip,
     planesPane: els.planesPane,
     gamesPane: els.gamesPane,
     axisBadge: els.trajAxisBadge,
+    loadingOverlay: els.trajLoadingOverlay,
+    loadingText: els.trajLoadingText,
     d1Select: els.trajD1Select,
     d2Select: els.trajD2Select,
+    d4Select: els.trajD4Select,
+    d5Select: els.trajD5Select,
+    hardSliceToggle: els.trajHardSliceToggle,
     resetDimsBtn: els.trajResetDimsBtn,
     colorModeSelect: els.trajColorSelect,
     normSelect: els.trajNormSelect,
@@ -1685,7 +1703,9 @@ window.__geochessic = { state, embedder, trajView };
   }
   if (hash.dims) {
     const parsedDims = hash.dims.split(",").map((s) => Number(s.trim()));
-    if (parsedDims.length >= 2 && parsedDims.slice(0, 2).every((v) => Number.isInteger(v) && v >= 0)) {
+    if (parsedDims.length >= 4 && parsedDims.slice(0, 4).every((v) => Number.isInteger(v) && v >= 0)) {
+      trajView.setDims(parsedDims[0], parsedDims[1], parsedDims[2], parsedDims[3]);
+    } else if (parsedDims.length >= 2 && parsedDims.slice(0, 2).every((v) => Number.isInteger(v) && v >= 0)) {
       trajView.setDims(parsedDims[0], parsedDims[1]);
     }
   }
